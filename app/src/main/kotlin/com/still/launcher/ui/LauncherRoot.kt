@@ -1,0 +1,305 @@
+package com.still.launcher.ui
+
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.still.launcher.data.ThemePolarity
+import com.still.launcher.ui.components.AppActionSheet
+import com.still.launcher.ui.components.LockAccessibilityDialog
+import com.still.launcher.ui.components.MindfulPauseDialog
+import com.still.launcher.ui.components.RenameAppDialog
+import com.still.launcher.ui.drawer.AllAppsScreen
+import com.still.launcher.ui.home.HomeScreen
+import com.still.launcher.ui.search.SearchScreen
+import com.still.launcher.ui.settings.SettingsRootScreen
+import com.still.launcher.ui.settings.SettingsSubScreenHost
+import com.still.launcher.ui.theme.StillEaseOut
+import com.still.launcher.ui.theme.StillLauncherTheme
+import com.still.launcher.ui.theme.StillTheme
+import kotlinx.coroutines.CancellationException
+
+@Composable
+fun LauncherRoot(
+    viewModel: LauncherViewModel,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val settings = uiState.settings
+
+    // Sync system status & navigation bar icon contrast with current polarity
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val useDarkIcons = settings.polarity == ThemePolarity.PAPER
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = useDarkIcons
+            controller.isAppearanceLightNavigationBars = useDarkIcons
+        }
+    }
+
+    val canNavigateBack = uiState.destination != LauncherDestination.HOME ||
+        uiState.activeActionApp != null ||
+        uiState.renamingApp != null ||
+        uiState.mindfulPauseApp != null ||
+        uiState.showLockPermissionPrompt
+
+    var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+
+    // Home screen intercepts Back cleanly without exiting the launcher
+    BackHandler(enabled = !canNavigateBack) {
+        // Stay on Home
+    }
+
+    // Android 14-16 live Predictive Back gesture tracking for All Apps, Search, and Settings
+    PredictiveBackHandler(enabled = canNavigateBack) { progressFlow ->
+        try {
+            progressFlow.collect { backEvent ->
+                predictiveBackProgress = backEvent.progress
+            }
+            predictiveBackProgress = 0f
+            viewModel.onBackPressed()
+        } catch (_: CancellationException) {
+            predictiveBackProgress = 0f
+        }
+    }
+
+    StillLauncherTheme(
+        polarity = settings.polarity,
+        accentPreset = settings.accent,
+        fontScale = settings.fontScale,
+        graphicsQuality = settings.graphicsQuality,
+    ) {
+        val colors = StillTheme.colors
+        val motion = StillTheme.motion
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background),
+        ) {
+            AnimatedContent(
+                targetState = uiState.destination to uiState.settingsPage,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (predictiveBackProgress > 0f && motion.transitionMs > 0) {
+                            val p = predictiveBackProgress.coerceIn(0f, 1f)
+                            val scale = 1f - (p * 0.055f)
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = p * 36f
+                            alpha = 1f - (p * 0.16f)
+                        }
+                    },
+                transitionSpec = {
+                    val dur = motion.transitionMs
+                    when {
+                        dur <= 70 -> {
+                            fadeIn(tween(dur, easing = StillEaseOut)) togetherWith
+                                fadeOut(tween((dur - 20).coerceAtLeast(0), easing = StillEaseOut))
+                        }
+
+                        motion.enableDirectionalScale -> {
+                            val enteringHome = targetState.first == LauncherDestination.HOME
+                            val slideOffset: (Int) -> Int = { fullHeight ->
+                                if (enteringHome) -fullHeight / 28 else fullHeight / 24
+                            }
+                            (fadeIn(tween(dur, easing = StillEaseOut)) +
+                                slideInVertically(tween(dur, easing = StillEaseOut), slideOffset) +
+                                scaleIn(tween(dur, easing = StillEaseOut), initialScale = 0.985f))
+                                .togetherWith(
+                                    fadeOut(tween((dur - 50).coerceAtLeast(40), easing = StillEaseOut)) +
+                                        scaleOut(tween(dur, easing = StillEaseOut), targetScale = 0.99f),
+                                )
+                        }
+
+                        else -> {
+                            (fadeIn(tween(dur, easing = StillEaseOut)) +
+                                slideInVertically(tween(dur, easing = StillEaseOut)) { it / 28 })
+                                .togetherWith(
+                                    fadeOut(tween((dur - 40).coerceAtLeast(40), easing = StillEaseOut)),
+                                )
+                        }
+                    }
+                },
+                label = "still_screen_transition",
+            ) { (destination, settingsPage) ->
+                when (destination) {
+                    LauncherDestination.HOME -> HomeScreen(
+                        settings = settings,
+                        wallpaperRevision = uiState.wallpaperRevision,
+                        favoriteApps = uiState.favoriteApps,
+                        loadSystemIcon = viewModel::loadSystemIcon,
+                        onAppClick = viewModel::requestAppLaunch,
+                        onAppLongClick = viewModel::openAppActions,
+                        onGesture = viewModel::triggerGesture,
+                        onOpenSettings = { viewModel.navigateTo(LauncherDestination.SETTINGS) },
+                        onOpenClock = viewModel::openClock,
+                        onOpenCalendar = viewModel::openCalendar,
+                    )
+
+                    LauncherDestination.ALL_APPS -> AllAppsScreen(
+                        settings = settings,
+                        sections = uiState.drawerSections,
+                        loadSystemIcon = viewModel::loadSystemIcon,
+                        onAppClick = viewModel::requestAppLaunch,
+                        onAppLongClick = viewModel::openAppActions,
+                        onOpenSearch = { viewModel.navigateTo(LauncherDestination.SEARCH) },
+                        onOpenSettings = { viewModel.navigateTo(LauncherDestination.SETTINGS) },
+                        onClose = { viewModel.onBackPressed() },
+                    )
+
+                    LauncherDestination.SEARCH -> SearchScreen(
+                        settings = settings,
+                        query = uiState.searchQuery,
+                        results = uiState.searchResults,
+                        loadSystemIcon = viewModel::loadSystemIcon,
+                        onQueryChange = viewModel::updateSearchQuery,
+                        onSubmitSearch = viewModel::launchTopSearchMatch,
+                        onAppClick = viewModel::requestAppLaunch,
+                        onAppLongClick = viewModel::openAppActions,
+                        onBack = { viewModel.onBackPressed() },
+                    )
+
+                    LauncherDestination.SETTINGS -> {
+                        if (settingsPage == SettingsPage.ROOT) {
+                            SettingsRootScreen(
+                                onBack = { viewModel.onBackPressed() },
+                                onSelectPage = viewModel::navigateToSettingsPage,
+                            )
+                        } else {
+                            SettingsSubScreenHost(
+                                page = settingsPage,
+                                uiState = uiState,
+                                viewModel = viewModel,
+                                onBack = { viewModel.onBackPressed() },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Quiet inline status notice with polite TalkBack liveRegion
+            AnimatedVisibility(
+                visible = uiState.statusNotice != null,
+                enter = fadeIn(tween(motion.microMs, easing = StillEaseOut)) +
+                    slideInVertically(tween(motion.transitionMs, easing = StillEaseOut)) { it / 2 },
+                exit = fadeOut(tween(motion.microMs, easing = StillEaseOut)) +
+                    slideOutVertically(tween(motion.microMs, easing = StillEaseOut)) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 52.dp, start = 24.dp, end = 24.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            ) {
+                val message = uiState.statusNotice.orEmpty()
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.hairline, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(RoundedCornerShape(1.5.dp))
+                            .background(colors.accent),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = message,
+                        style = StillTheme.typography.caption,
+                        color = colors.ink,
+                    )
+                }
+            }
+
+            // Long-press app action sheet
+            uiState.activeActionApp?.let { targetApp ->
+                AppActionSheet(
+                    entry = targetApp,
+                    isFavorite = targetApp.componentKey in settings.favoriteKeys,
+                    isHidden = targetApp.componentKey in settings.hiddenAppKeys,
+                    isFocusBlocked = targetApp.componentKey in settings.focusBlockedAppKeys,
+                    isMindfulPaused = targetApp.componentKey in settings.pausedAppKeys,
+                    onToggleFavorite = { viewModel.toggleFavorite(targetApp) },
+                    onRename = { viewModel.openRenameDialog(targetApp) },
+                    onToggleFocusBlock = { viewModel.toggleFocusBlockedApp(targetApp) },
+                    onToggleMindfulPause = { viewModel.togglePausedApp(targetApp) },
+                    onToggleHide = { viewModel.toggleHiddenApp(targetApp) },
+                    onAppInfo = { viewModel.openAppInfo(targetApp) },
+                    onUninstall = { viewModel.uninstallApp(targetApp) },
+                    onDismiss = viewModel::dismissAppActions,
+                )
+            }
+
+            // Rename dialog
+            uiState.renamingApp?.let { targetApp ->
+                RenameAppDialog(
+                    entry = targetApp,
+                    onSave = { newName -> viewModel.saveCustomLabel(targetApp, newName) },
+                    onDismiss = viewModel::dismissRenameDialog,
+                )
+            }
+
+            // Mindful pause breath dialog
+            uiState.mindfulPauseApp?.let { targetApp ->
+                MindfulPauseDialog(
+                    entry = targetApp,
+                    pauseSeconds = settings.mindfulPauseSeconds,
+                    onProceed = viewModel::confirmMindfulLaunch,
+                    onCancel = viewModel::dismissMindfulPause,
+                )
+            }
+
+            // Double-tap lock screen accessibility disclosure dialog
+            if (uiState.showLockPermissionPrompt) {
+                LockAccessibilityDialog(
+                    onOpenSettings = viewModel::openAccessibilitySettings,
+                    onDismiss = viewModel::dismissLockPermissionPrompt,
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,116 @@
+package com.still.launcher.util
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.Settings
+import com.still.launcher.data.AppEntry
+
+object SystemActions {
+
+    fun launchApp(
+        context: Context,
+        entry: AppEntry,
+        activityInfo: LauncherActivityInfo?,
+    ): Boolean {
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+        if (activityInfo != null) {
+            return runCatching {
+                launcherApps.startMainActivity(
+                    activityInfo.componentName,
+                    activityInfo.user,
+                    null,
+                    null,
+                )
+                true
+            }.getOrDefault(false)
+        }
+        val fallbackIntent = context.packageManager.getLaunchIntentForPackage(entry.packageName)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ?: return false
+        return runCatching {
+            context.startActivity(fallbackIntent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openAppInfo(
+        context: Context,
+        entry: AppEntry,
+        activityInfo: LauncherActivityInfo?,
+    ) {
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+        if (activityInfo != null) {
+            val opened = runCatching {
+                launcherApps.startAppDetailsActivity(
+                    activityInfo.componentName,
+                    activityInfo.user,
+                    null,
+                    null,
+                )
+                true
+            }.getOrDefault(false)
+            if (opened) return
+        }
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", entry.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
+    fun uninstallApp(context: Context, entry: AppEntry) {
+        val intent = Intent(Intent.ACTION_DELETE).apply {
+            data = Uri.fromParts("package", entry.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
+    fun openClockApp(context: Context) {
+        val intent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
+    fun openCalendarApp(context: Context) {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            data = CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
+    fun openDefaultHomeSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
+    fun isDefaultLauncher(context: Context): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = context.packageManager.resolveActivity(
+            intent,
+            PackageManager.MATCH_DEFAULT_ONLY,
+        )
+        return resolved?.activityInfo?.packageName == context.packageName
+    }
+
+    @SuppressLint("WrongConstant")
+    fun expandNotificationShade(context: Context) {
+        runCatching {
+            val service = context.getSystemService("statusbar") ?: return
+            val statusBarClass = Class.forName("android.app.StatusBarManager")
+            val expandMethod = statusBarClass.getMethod("expandNotificationsPanel")
+            expandMethod.invoke(service)
+        }
+    }
+}

@@ -1,0 +1,1011 @@
+package com.still.launcher.ui.settings
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import com.still.launcher.data.AccentPreset
+import com.still.launcher.data.AppEntry
+import com.still.launcher.data.FontScalePreset
+import com.still.launcher.data.GestureAction
+import com.still.launcher.data.GestureSlot
+import com.still.launcher.data.GraphicsQuality
+import com.still.launcher.data.IconStyle
+import com.still.launcher.data.LauncherSettings
+import com.still.launcher.data.ThemePolarity
+import com.still.launcher.domain.StillGlyph
+import com.still.launcher.ui.LauncherUiState
+import com.still.launcher.ui.LauncherViewModel
+import com.still.launcher.ui.SettingsPage
+import com.still.launcher.ui.components.StillIcon
+import com.still.launcher.ui.theme.StillTheme
+
+@Composable
+fun SettingsSubScreenHost(
+    page: SettingsPage,
+    uiState: LauncherUiState,
+    viewModel: LauncherViewModel,
+    onBack: () -> Unit,
+) {
+    val colors = StillTheme.colors
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        SettingsTopBar(
+            title = page.title,
+            withSageBevel = false,
+            onBack = onBack,
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+        ) {
+            when (page) {
+                SettingsPage.APPEARANCE -> AppearancePage(uiState.settings, viewModel)
+                SettingsPage.HOME -> HomeSettingsPage(uiState, viewModel)
+                SettingsPage.DRAWER -> DrawerSettingsPage(uiState.settings, viewModel)
+                SettingsPage.GESTURES -> GesturesSettingsPage(uiState, viewModel)
+                SettingsPage.FOCUS -> FocusSettingsPage(uiState, viewModel)
+                SettingsPage.BACKUP -> BackupSettingsPage(viewModel)
+                SettingsPage.ABOUT -> AboutSettingsPage(uiState.isDefaultHome, viewModel)
+                SettingsPage.ROOT -> Unit
+            }
+            Spacer(modifier = Modifier.height(36.dp))
+        }
+    }
+}
+
+@Composable
+private fun AppearancePage(
+    settings: LauncherSettings,
+    viewModel: LauncherViewModel,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    val hasWallpaper = !settings.customWallpaperPath.isNullOrBlank()
+
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.setCustomWallpaperFromUri(uri)
+    }
+
+    SectionHeader("GRAPHICS & MOTION")
+    ChoiceRow(
+        options = GraphicsQuality.entries,
+        selected = settings.graphicsQuality,
+        label = { it.label },
+        onSelect = viewModel::setGraphicsQuality,
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = settings.graphicsQuality.summary,
+        style = typography.caption,
+        color = colors.inkMuted,
+    )
+
+    Spacer(modifier = Modifier.height(22.dp))
+    SectionHeader("HOME WALLPAPER")
+    Spacer(modifier = Modifier.height(6.dp))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (hasWallpaper) "Custom wallpaper active" else "No custom wallpaper",
+                style = typography.settingTitle,
+                color = colors.ink,
+            )
+            Text(
+                text = "Stored locally via Android Photo Picker",
+                style = typography.settingSubtitle,
+                color = colors.inkMuted,
+            )
+        }
+        InlineControl(if (hasWallpaper) "change" else "choose") {
+            wallpaperPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        }
+        if (hasWallpaper) {
+            InlineControl("remove", accent = false) { viewModel.clearCustomWallpaper() }
+        }
+    }
+
+    if (hasWallpaper) {
+        Spacer(modifier = Modifier.height(8.dp))
+        SectionHeader("WALLPAPER DIMMING")
+        ChoiceRow(
+            options = listOf(0.40f, 0.60f, 0.75f),
+            selected = settings.wallpaperDimAlpha,
+            label = {
+                when (it) {
+                    0.40f -> "Light (40%)"
+                    0.60f -> "Balanced (60%)"
+                    else -> "Deep (75%)"
+                }
+            },
+            onSelect = viewModel::setWallpaperDimAlpha,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(22.dp))
+    SectionHeader("SURFACE")
+    ChoiceRow(
+        options = ThemePolarity.entries,
+        selected = settings.polarity,
+        label = { it.label },
+        onSelect = viewModel::setPolarity,
+    )
+
+    Spacer(modifier = Modifier.height(22.dp))
+    SectionHeader("ACCENT")
+    ChoiceRow(
+        options = AccentPreset.entries,
+        selected = settings.accent,
+        label = { it.label },
+        onSelect = viewModel::setAccent,
+    )
+
+    Spacer(modifier = Modifier.height(22.dp))
+    SectionHeader("APP ICONS")
+    ChoiceRow(
+        options = IconStyle.entries,
+        selected = settings.iconStyle,
+        label = { it.label },
+        onSelect = viewModel::setIconStyle,
+    )
+
+    Spacer(modifier = Modifier.height(22.dp))
+    SectionHeader("TYPOGRAPHY SCALE")
+    ChoiceRow(
+        options = FontScalePreset.entries,
+        selected = settings.fontScale,
+        label = { it.label },
+        onSelect = viewModel::setFontScale,
+    )
+
+    Spacer(modifier = Modifier.height(22.dp))
+    HairlineDivider()
+    ToggleSettingRow(
+        title = "Quiet geometry backdrop",
+        subtitle = "Architectural hairline arc and soft accent plane",
+        checked = settings.showGeometryBackdrop,
+        onCheckedChange = viewModel::setShowGeometryBackdrop,
+    )
+    HairlineDivider()
+    ToggleSettingRow(
+        title = "24-hour clock",
+        subtitle = "Display hours from 00 to 23",
+        checked = settings.use24HourClock,
+        onCheckedChange = viewModel::setUse24HourClock,
+    )
+}
+
+@Composable
+private fun HomeSettingsPage(
+    uiState: LauncherUiState,
+    viewModel: LauncherViewModel,
+) {
+    val settings = uiState.settings
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+
+    SectionHeader("ELEMENTS")
+    ToggleSettingRow(
+        title = "Show clock",
+        subtitle = "Stacked numerals at top-left",
+        checked = settings.showClock,
+        onCheckedChange = viewModel::setShowClock,
+    )
+    HairlineDivider()
+    ToggleSettingRow(
+        title = "Show date",
+        subtitle = "Weekday, date, and accent rule",
+        checked = settings.showDate,
+        onCheckedChange = viewModel::setShowDate,
+    )
+    HairlineDivider()
+    ToggleSettingRow(
+        title = "Show battery",
+        subtitle = "Monochrome battery level under date",
+        checked = settings.showBattery,
+        onCheckedChange = viewModel::setShowBattery,
+    )
+    HairlineDivider()
+    ToggleSettingRow(
+        title = "Show app icons",
+        subtitle = "Show logo beside each Home app, or off for text-only",
+        checked = settings.showHomeIcons,
+        onCheckedChange = viewModel::setShowHomeIcons,
+    )
+
+    Spacer(modifier = Modifier.height(24.dp))
+    SectionHeader("PINNED FAVORITES (${uiState.favoriteApps.size}/8)")
+    Spacer(modifier = Modifier.height(8.dp))
+    if (uiState.favoriteApps.isEmpty()) {
+        Text(
+            text = "No pinned apps yet. Pick up to 8 below.",
+            style = typography.settingSubtitle,
+            color = colors.inkMuted,
+        )
+    } else {
+        uiState.favoriteApps.forEachIndexed { idx, app ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = app.displayLabel,
+                    style = typography.settingTitle,
+                    color = colors.ink,
+                    modifier = Modifier.weight(1f),
+                )
+                if (idx > 0) {
+                    InlineControl("up") { viewModel.moveFavorite(app.componentKey, -1) }
+                }
+                if (idx < uiState.favoriteApps.lastIndex) {
+                    InlineControl("down") { viewModel.moveFavorite(app.componentKey, 1) }
+                }
+                InlineControl("remove", accent = false) { viewModel.toggleFavorite(app) }
+            }
+            HairlineDivider()
+        }
+    }
+
+    Spacer(modifier = Modifier.height(18.dp))
+    SectionHeader("ADD TO HOME")
+    Spacer(modifier = Modifier.height(6.dp))
+    val unpinned = remember(uiState.allApps, settings.favoriteKeys, settings.hiddenAppKeys) {
+        uiState.allApps.filter {
+            it.componentKey !in settings.favoriteKeys && it.componentKey !in settings.hiddenAppKeys
+        }
+    }
+    unpinned.forEach { app ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 46.dp)
+                .clickable { viewModel.toggleFavorite(app) }
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = app.displayLabel,
+                style = typography.settingTitle,
+                color = colors.ink,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "pin",
+                style = typography.sectionLabel,
+                color = colors.accent,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawerSettingsPage(
+    settings: LauncherSettings,
+    viewModel: LauncherViewModel,
+) {
+    ToggleSettingRow(
+        title = "Show app icons",
+        subtitle = "Show logo beside each drawer app, or off for text-only",
+        checked = settings.showDrawerIcons,
+        onCheckedChange = viewModel::setShowDrawerIcons,
+    )
+    HairlineDivider()
+    ToggleSettingRow(
+        title = "A–Z scrub index",
+        subtitle = "Vertical quick-jump rail on the right edge",
+        checked = settings.showAlphabetIndex,
+        onCheckedChange = viewModel::setShowAlphabetIndex,
+    )
+    HairlineDivider()
+    ToggleSettingRow(
+        title = "Open search on swipe up",
+        subtitle = "Jump straight to keyboard search instead of list",
+        checked = settings.autoOpenKeyboardOnDrawer,
+        onCheckedChange = viewModel::setAutoOpenKeyboardOnDrawer,
+    )
+    HairlineDivider()
+    ToggleSettingRow(
+        title = "Auto-launch single match",
+        subtitle = "Open immediately when search narrows to one app",
+        checked = settings.autoLaunchSingleMatch,
+        onCheckedChange = viewModel::setAutoLaunchSingleMatch,
+    )
+}
+
+@Composable
+private fun GesturesSettingsPage(
+    uiState: LauncherUiState,
+    viewModel: LauncherViewModel,
+) {
+    val settings = uiState.settings
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    var expandedSlot by remember { mutableStateOf<GestureSlot?>(null) }
+
+    val usesLockScreen = GestureSlot.entries.any { settings.actionFor(it) == GestureAction.LOCK_SCREEN }
+    if (usesLockScreen) {
+        ActionButtonRow(
+            title = "Screen-lock service",
+            subtitle = if (uiState.isLockServiceEnabled) {
+                "Enabled. Double-tap locks screen with biometric unlock intact."
+            } else {
+                "Enable still. in Accessibility settings for double-tap lock."
+            },
+            actionLabel = if (uiState.isLockServiceEnabled) "active" else "enable",
+            onClick = viewModel::openAccessibilitySettings,
+        )
+        HairlineDivider()
+        Spacer(modifier = Modifier.height(6.dp))
+    }
+
+    GestureSlot.entries.forEach { slot ->
+        val action = settings.actionFor(slot)
+        val appTargetName = if (action == GestureAction.LAUNCH_APP) {
+            val targetKey = settings.gestureAppTargets[slot.name]
+            uiState.allApps.firstOrNull { it.componentKey == targetKey }?.displayLabel ?: "Choose app"
+        } else {
+            null
+        }
+        val subtitle = if (appTargetName != null) "${action.label} · $appTargetName" else action.label
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 58.dp)
+                .clickable { expandedSlot = if (expandedSlot == slot) null else slot }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = slot.label, style = typography.settingTitle, color = colors.ink)
+                Text(text = subtitle, style = typography.settingSubtitle, color = colors.inkMuted)
+            }
+            Text(
+                text = if (expandedSlot == slot) "close" else "edit",
+                style = typography.sectionLabel,
+                color = colors.accent,
+            )
+        }
+
+        if (expandedSlot == slot) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surface)
+                    .padding(14.dp),
+            ) {
+                ChoiceRow(
+                    options = GestureAction.entries,
+                    selected = action,
+                    label = { it.label },
+                    onSelect = { viewModel.setGestureAction(slot, it) },
+                )
+                if (action == GestureAction.LAUNCH_APP) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    SectionHeader("TARGET APP")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    uiState.allApps.take(24).forEach { app ->
+                        val isSelected = settings.gestureAppTargets[slot.name] == app.componentKey
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.setGestureAppTarget(slot, app.componentKey) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = app.displayLabel,
+                                style = typography.settingSubtitle,
+                                color = if (isSelected) colors.accent else colors.ink,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isSelected) {
+                                StillIcon(
+                                    glyph = StillGlyph.CHECK,
+                                    contentDescription = "Selected",
+                                    size = 16.dp,
+                                    tint = colors.accent,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+        HairlineDivider()
+    }
+}
+
+@Composable
+private fun FocusSettingsPage(
+    uiState: LauncherUiState,
+    viewModel: LauncherViewModel,
+) {
+    val settings = uiState.settings
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Focus Shield, 1 = Hidden Apps
+    var filterQuery by remember { mutableStateOf("") }
+
+    ToggleSettingRow(
+        title = "Focus mode",
+        subtitle = "Mute distraction apps and quiet the launcher",
+        checked = settings.focusModeEnabled,
+        onCheckedChange = viewModel::setFocusMode,
+    )
+    HairlineDivider()
+    ToggleSettingRow(
+        title = "Favorites-only lock",
+        subtitle = "Block drawer and search completely while Focus is active",
+        checked = settings.focusFavoritesOnlyLock,
+        onCheckedChange = viewModel::setFocusFavoritesOnlyLock,
+    )
+
+    Spacer(modifier = Modifier.height(20.dp))
+    SectionHeader("MINDFUL PAUSE DURATION")
+    ChoiceRow(
+        options = listOf(0, 3, 5),
+        selected = settings.mindfulPauseSeconds,
+        label = { if (it == 0) "Off" else "${it}s breath" },
+        onSelect = viewModel::setMindfulPauseSeconds,
+    )
+
+    Spacer(modifier = Modifier.height(24.dp))
+
+    // Clean two-tab switch: Focus Shield vs. Hidden Apps
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val shieldCount = settings.focusBlockedAppKeys.size + settings.pausedAppKeys.size
+        val hiddenCount = settings.hiddenAppKeys.size
+        FocusTabPill(
+            label = "Focus apps ($shieldCount)",
+            selected = activeTab == 0,
+            onClick = { activeTab = 0 },
+            modifier = Modifier.weight(1f),
+        )
+        FocusTabPill(
+            label = "Hidden apps ($hiddenCount)",
+            selected = activeTab == 1,
+            onClick = { activeTab = 1 },
+            modifier = Modifier.weight(1f),
+        )
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // Inline quick filter so managing lots of apps is effortless
+    BasicTextField(
+        value = filterQuery,
+        onValueChange = { filterQuery = it },
+        singleLine = true,
+        textStyle = typography.settingSubtitle.copy(color = colors.ink),
+        cursorBrush = SolidColor(colors.accent),
+        decorationBox = { inner ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.hairline, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                if (filterQuery.isEmpty()) {
+                    Text(
+                        text = "/ Filter apps...",
+                        style = typography.settingSubtitle,
+                        color = colors.inkMuted,
+                    )
+                }
+                inner()
+            }
+        },
+    )
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    val filteredApps = remember(uiState.allApps, filterQuery) {
+        val q = filterQuery.trim().lowercase()
+        if (q.isEmpty()) uiState.allApps
+        else uiState.allApps.filter {
+            it.displayLabel.lowercase().contains(q) || it.rawLabel.lowercase().contains(q)
+        }
+    }
+
+    if (activeTab == 0) {
+        Text(
+            text = "MUTE hides an app while Focus mode is on. PAUSE adds a calm countdown before opening.",
+            style = typography.caption,
+            color = colors.inkMuted,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        filteredApps
+            .filterNot { it.componentKey in settings.hiddenAppKeys }
+            .forEach { app ->
+                val isBlocked = app.componentKey in settings.focusBlockedAppKeys
+                val isPaused = app.componentKey in settings.pausedAppKeys
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = app.displayLabel,
+                        style = typography.settingTitle,
+                        color = colors.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MicroTagToggle(
+                        label = "MUTE",
+                        active = isBlocked,
+                        onClick = { viewModel.toggleFocusBlockedApp(app) },
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    MicroTagToggle(
+                        label = "PAUSE",
+                        active = isPaused,
+                        onClick = { viewModel.togglePausedApp(app) },
+                    )
+                }
+                HairlineDivider()
+            }
+    } else {
+        val hiddenList = filteredApps.filter { it.componentKey in settings.hiddenAppKeys }
+        val visibleList = filteredApps.filterNot { it.componentKey in settings.hiddenAppKeys }
+
+        Text(
+            text = "Hidden apps stay out of Home, Drawer, and Search. Open them privately here anytime.",
+            style = typography.caption,
+            color = colors.inkMuted,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (hiddenList.isNotEmpty()) {
+            SectionHeader("CURRENTLY HIDDEN")
+            Spacer(modifier = Modifier.height(6.dp))
+            hiddenList.forEach { app ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = app.displayLabel,
+                        style = typography.settingTitle,
+                        color = colors.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    InlineControl("open") { viewModel.requestAppLaunch(app, bypassFocusBlock = true) }
+                    InlineControl("restore", accent = false) { viewModel.toggleHiddenApp(app) }
+                }
+                HairlineDivider()
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        SectionHeader("HIDE AN APP")
+        Spacer(modifier = Modifier.height(6.dp))
+        visibleList.forEach { app ->
+            AppToggleItem(
+                app = app,
+                actionLabel = "hide",
+                onClick = { viewModel.toggleHiddenApp(app) },
+            )
+            HairlineDivider()
+        }
+    }
+}
+
+@Composable
+private fun FocusTabPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 42.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) colors.accent else colors.surface)
+            .border(
+                width = 1.dp,
+                color = if (selected) colors.accent else colors.hairline,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = typography.caption,
+            color = if (selected) colors.onAccent else colors.ink,
+        )
+    }
+}
+
+@Composable
+private fun MicroTagToggle(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 34.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) colors.accent else colors.surface)
+            .border(
+                width = 1.dp,
+                color = if (active) colors.accent else colors.hairline,
+                shape = RoundedCornerShape(6.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = typography.indexLetter,
+            color = if (active) colors.onAccent else colors.inkMuted,
+        )
+    }
+}
+
+@Composable
+private fun BackupSettingsPage(
+    viewModel: LauncherViewModel,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.exportBackupToUri(uri)
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.importBackupFromUri(uri)
+    }
+
+    Text(
+        text = "Your configuration stays local. Export a clean JSON file to transfer favorites, custom names, gestures, and focus rules.",
+        style = typography.settingSubtitle,
+        color = colors.inkMuted,
+    )
+    Spacer(modifier = Modifier.height(22.dp))
+
+    ActionButtonRow(
+        title = "Export backup (.json)",
+        subtitle = "Save local launcher preferences to storage",
+        actionLabel = "export",
+        onClick = { exportLauncher.launch("still-launcher-backup.json") },
+    )
+    HairlineDivider()
+    ActionButtonRow(
+        title = "Import backup (.json)",
+        subtitle = "Restore saved layout, focus rules, and theme",
+        actionLabel = "import",
+        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+    )
+    HairlineDivider()
+    ActionButtonRow(
+        title = "Reset to defaults",
+        subtitle = "Restore Obsidian + Sage theme and default gestures",
+        actionLabel = "reset",
+        onClick = viewModel::resetAllSettings,
+    )
+}
+
+@Composable
+private fun AboutSettingsPage(
+    isDefaultHome: Boolean,
+    viewModel: LauncherViewModel,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+
+    Text(
+        text = buildAnnotatedString {
+            append("still")
+            withStyle(SpanStyle(color = colors.accent)) { append(".") }
+        },
+        style = typography.clockDigit.copy(fontSize = typography.screenTitle.fontSize * 1.6f),
+        color = colors.ink,
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = "Version 1.0.0  ·  Quiet Geometry",
+        style = typography.sectionLabel,
+        color = colors.inkMuted,
+    )
+    Spacer(modifier = Modifier.height(16.dp))
+    Text(
+        text = "A minimalist, focus-driven Android launcher with zero ads, zero tracking, and zero internet permission.",
+        style = typography.settingSubtitle,
+        color = colors.ink,
+    )
+
+    Spacer(modifier = Modifier.height(24.dp))
+    HairlineDivider()
+    ActionButtonRow(
+        title = "Default home app",
+        subtitle = if (isDefaultHome) "still. is your active home launcher." else "Not set as default yet.",
+        actionLabel = if (isDefaultHome) "active" else "set",
+        onClick = viewModel::openDefaultHomeSettings,
+    )
+    HairlineDivider()
+
+    Spacer(modifier = Modifier.height(20.dp))
+    SectionHeader("PRIVACY & PERMISSIONS")
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = "• QUERY_ALL_PACKAGES — used strictly on-device to list and launch installed apps.\n" +
+            "• EXPAND_STATUS_BAR — used only when swipe-down is bound to notifications.\n" +
+            "• Accessibility (optional) — used solely for double-tap screen lock with zero content reading.\n" +
+            "• INTERNET — intentionally omitted. No data ever leaves your phone.",
+        style = typography.caption,
+        color = colors.inkMuted,
+    )
+}
+
+@Composable
+private fun SectionHeader(label: String) {
+    Text(
+        text = label,
+        style = StillTheme.typography.sectionLabel,
+        color = StillTheme.colors.inkMuted,
+        modifier = Modifier.semantics { heading() },
+    )
+}
+
+@Composable
+private fun HairlineDivider() {
+    HorizontalDivider(thickness = 1.dp, color = StillTheme.colors.hairline)
+}
+
+@Composable
+private fun ToggleSettingRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = typography.settingTitle, color = colors.ink)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(text = subtitle, style = typography.settingSubtitle, color = colors.inkMuted)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.onAccent,
+                checkedTrackColor = colors.accent,
+                uncheckedThumbColor = colors.inkMuted,
+                uncheckedTrackColor = colors.surface,
+                uncheckedBorderColor = colors.hairline,
+            ),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> ChoiceRow(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+
+    Spacer(modifier = Modifier.height(10.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { option ->
+            val isSelected = option == selected
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isSelected) colors.accent else colors.surface)
+                    .border(
+                        width = 1.dp,
+                        color = if (isSelected) colors.accent else colors.hairline,
+                        shape = RoundedCornerShape(8.dp),
+                    )
+                    .clickable { onSelect(option) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label(option),
+                    style = typography.settingSubtitle,
+                    color = if (isSelected) colors.onAccent else colors.ink,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionButtonRow(
+    title: String,
+    subtitle: String,
+    actionLabel: String,
+    onClick: () -> Unit,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = typography.settingTitle, color = colors.ink)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(text = subtitle, style = typography.settingSubtitle, color = colors.inkMuted)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = actionLabel.uppercase(),
+            style = typography.sectionLabel,
+            color = colors.accent,
+        )
+    }
+}
+
+@Composable
+private fun InlineControl(
+    label: String,
+    accent: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = StillTheme.typography.sectionLabel,
+            color = if (accent) StillTheme.colors.accent else StillTheme.colors.inkMuted,
+        )
+    }
+}
+
+@Composable
+private fun AppToggleItem(
+    app: AppEntry,
+    actionLabel: String,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 46.dp)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = app.displayLabel,
+            style = typography.settingTitle,
+            color = colors.ink,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = actionLabel.uppercase(),
+            style = typography.sectionLabel,
+            color = if (highlighted) colors.accent else colors.inkMuted,
+        )
+    }
+}

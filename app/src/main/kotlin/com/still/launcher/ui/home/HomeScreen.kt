@@ -1,0 +1,532 @@
+package com.still.launcher.ui.home
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.still.launcher.data.AppEntry
+import com.still.launcher.data.GestureSlot
+import com.still.launcher.data.LauncherSettings
+import com.still.launcher.data.WallpaperStorage
+import com.still.launcher.ui.components.HomeQuietGeometryBackdrop
+import com.still.launcher.ui.components.StillAppRow
+import com.still.launcher.ui.theme.StillEaseOut
+import com.still.launcher.ui.theme.StillTheme
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+
+private data class BatterySnapshot(
+    val percent: Int = -1,
+    val isCharging: Boolean = false,
+)
+
+@Composable
+private fun rememberBatterySnapshot(): BatterySnapshot {
+    val context = LocalContext.current
+    var snapshot by remember { mutableStateOf(readBatterySnapshot(context, null)) }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                snapshot = readBatterySnapshot(context, intent)
+            }
+        }
+        val sticky = runCatching {
+            context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+        snapshot = readBatterySnapshot(context, sticky)
+
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+
+    return snapshot
+}
+
+private fun readBatterySnapshot(context: Context, intent: Intent?): BatterySnapshot {
+    if (intent != null) {
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        if (level >= 0) {
+            return BatterySnapshot(percent = (level * 100 / scale).coerceIn(0, 100), isCharging = charging)
+        }
+    }
+    val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+    val pct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+    return BatterySnapshot(percent = pct.takeIf { it in 0..100 } ?: -1, isCharging = false)
+}
+
+@Composable
+fun HomeScreen(
+    settings: LauncherSettings,
+    wallpaperRevision: Int,
+    favoriteApps: List<AppEntry>,
+    loadSystemIcon: suspend (String) -> ImageBitmap?,
+    onAppClick: (AppEntry) -> Unit,
+    onAppLongClick: (AppEntry) -> Unit,
+    onGesture: (GestureSlot) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenClock: () -> Unit,
+    onOpenCalendar: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    val motion = StillTheme.motion
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val battery = rememberBatterySnapshot()
+
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalDateTime.now()
+            val delayMs = (60 - now.second).coerceAtLeast(1) * 1000L
+            delay(delayMs.coerceAtMost(5_000L))
+        }
+    }
+
+    var customWallpaper by remember(settings.customWallpaperPath, wallpaperRevision) {
+        mutableStateOf<ImageBitmap?>(null)
+    }
+    LaunchedEffect(settings.customWallpaperPath, wallpaperRevision) {
+        customWallpaper = WallpaperStorage.loadBitmap(settings.customWallpaperPath)
+    }
+
+    var rawDragY by remember { mutableFloatStateOf(0f) }
+    val smoothDragY by animateFloatAsState(
+        targetValue = if (motion.enableParallax) rawDragY else 0f,
+        animationSpec = tween(
+            durationMillis = if (rawDragY == 0f) motion.transitionMs else 16,
+            easing = StillEaseOut,
+        ),
+        label = "home_drag_settle",
+    )
+
+    val verticalThresholdPx = with(density) { 62.dp.toPx() }
+    val horizontalThresholdPx = with(density) { 72.dp.toPx() }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .pointerInput(settings) {
+                detectTapGestures(
+                    onDoubleTap = { onGesture(GestureSlot.DOUBLE_TAP) },
+                    onLongPress = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onOpenSettings()
+                    },
+                )
+            }
+            .pointerInput(settings) {
+                var totalX = 0f
+                var totalY = 0f
+                detectDragGestures(
+                    onDragStart = {
+                        totalX = 0f
+                        totalY = 0f
+                    },
+                    onDrag = { _, dragAmount ->
+                        totalX += dragAmount.x
+                        totalY += dragAmount.y
+                        rawDragY = (totalY * 0.22f).coerceIn(-48f, 32f)
+                    },
+                    onDragEnd = {
+                        rawDragY = 0f
+                        if (abs(totalY) > abs(totalX)) {
+                            when {
+                                totalY < -verticalThresholdPx -> onGesture(GestureSlot.SWIPE_UP)
+                                totalY > verticalThresholdPx -> onGesture(GestureSlot.SWIPE_DOWN)
+                            }
+                        } else {
+                            when {
+                                totalX < -horizontalThresholdPx -> onGesture(GestureSlot.SWIPE_LEFT)
+                                totalX > horizontalThresholdPx -> onGesture(GestureSlot.SWIPE_RIGHT)
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        rawDragY = 0f
+                    },
+                )
+            },
+    ) {
+        val isWideLayout = maxWidth >= 600.dp
+
+        // Optional user-chosen wallpaper with calibrated dark/light scrim for >= 4.5:1 ink contrast
+        val wallpaper = customWallpaper
+        if (wallpaper != null) {
+            Image(
+                bitmap = wallpaper,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (motion.enableParallax) {
+                            scaleX = 1.04f
+                            scaleY = 1.04f
+                            translationY = smoothDragY * 0.35f
+                        }
+                    },
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.background.copy(alpha = settings.wallpaperDimAlpha)),
+            )
+        }
+
+        if (settings.showGeometryBackdrop) {
+            HomeQuietGeometryBackdrop(
+                intensity = if (wallpaper != null) 0.72f else 1f,
+                parallaxY = smoothDragY * 0.72f,
+            )
+        }
+
+        val contentModifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .graphicsLayer {
+                if (motion.enableParallax) {
+                    translationY = smoothDragY * 0.45f
+                    val liftProgress = (abs(smoothDragY) / 48f).coerceIn(0f, 1f)
+                    alpha = 1f - (liftProgress * 0.14f)
+                }
+            }
+            .padding(horizontal = 28.dp)
+
+        if (isWideLayout) {
+            // Adaptive two-column layout for landscape phones, foldables, and tablets
+            Row(
+                modifier = contentModifier.padding(vertical = 28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(40.dp),
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (settings.showClock || settings.showDate || settings.showBattery) {
+                        ClockDateHeader(
+                            now = now,
+                            battery = battery,
+                            use24Hour = settings.use24HourClock,
+                            showClock = settings.showClock,
+                            showDate = settings.showDate,
+                            showBattery = settings.showBattery,
+                            onOpenClock = onOpenClock,
+                            onOpenCalendar = onOpenCalendar,
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    HomeFavoritesList(
+                        settings = settings,
+                        favoriteApps = favoriteApps,
+                        loadSystemIcon = loadSystemIcon,
+                        onAppClick = onAppClick,
+                        onAppLongClick = onAppLongClick,
+                    )
+                }
+            }
+        } else {
+            Column(modifier = contentModifier) {
+                Spacer(modifier = Modifier.height(34.dp))
+
+                if (settings.showClock || settings.showDate || settings.showBattery) {
+                    ClockDateHeader(
+                        now = now,
+                        battery = battery,
+                        use24Hour = settings.use24HourClock,
+                        showClock = settings.showClock,
+                        showDate = settings.showDate,
+                        showBattery = settings.showBattery,
+                        onOpenClock = onOpenClock,
+                        onOpenCalendar = onOpenCalendar,
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                if (favoriteApps.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(0.74f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        HomeFavoritesList(
+                            settings = settings,
+                            favoriteApps = favoriteApps,
+                            loadSystemIcon = loadSystemIcon,
+                            onAppClick = onAppClick,
+                            onAppLongClick = onAppLongClick,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Swipe up for apps, or long-press for settings.",
+                        style = typography.caption,
+                        color = colors.inkMuted,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(28.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeFavoritesList(
+    settings: LauncherSettings,
+    favoriteApps: List<AppEntry>,
+    loadSystemIcon: suspend (String) -> ImageBitmap?,
+    onAppClick: (AppEntry) -> Unit,
+    onAppLongClick: (AppEntry) -> Unit,
+) {
+    val motion = StillTheme.motion
+    favoriteApps.forEachIndexed { index, app ->
+        val settleProgress = remember(app.componentKey, motion.enableStagger) {
+            Animatable(if (motion.enableStagger) 0f else 1f)
+        }
+        if (motion.enableStagger) {
+            LaunchedEffect(app.componentKey) {
+                delay(index * 24L)
+                settleProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = motion.transitionMs,
+                        easing = StillEaseOut,
+                    ),
+                )
+            }
+        }
+
+        val pausedBadge = if (settings.mindfulPauseSeconds > 0 &&
+            app.componentKey in settings.pausedAppKeys
+        ) {
+            "${settings.mindfulPauseSeconds}S"
+        } else {
+            null
+        }
+
+        StillAppRow(
+            entry = app,
+            iconStyle = settings.iconStyle,
+            showIcon = settings.showHomeIcons,
+            loadSystemIcon = loadSystemIcon,
+            onClick = { onAppClick(app) },
+            onLongClick = { onAppLongClick(app) },
+            badgeLabel = pausedBadge,
+            modifier = Modifier.graphicsLayer {
+                val p = settleProgress.value
+                alpha = p
+                translationY = (1f - p) * 14f
+            },
+        )
+    }
+}
+
+@Composable
+private fun ClockDateHeader(
+    now: LocalDateTime,
+    battery: BatterySnapshot,
+    use24Hour: Boolean,
+    showClock: Boolean,
+    showDate: Boolean,
+    showBattery: Boolean,
+    onOpenClock: () -> Unit,
+    onOpenCalendar: () -> Unit,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    val density = LocalDensity.current
+
+    // Cap extreme system font scaling on the display clock so 200% accessibility text never wraps digits
+    val cappedClockStyle = remember(typography.clockDigit, density.fontScale) {
+        if (density.fontScale > 1.3f) {
+            val scaleAdjust = 1.3f / density.fontScale
+            typography.clockDigit.copy(
+                fontSize = (typography.clockDigit.fontSize.value * scaleAdjust).sp,
+                lineHeight = (typography.clockDigit.lineHeight.value * scaleAdjust).sp,
+            )
+        } else {
+            typography.clockDigit
+        }
+    }
+
+    val hourText = remember(now.hour, use24Hour) {
+        if (use24Hour) {
+            String.format(Locale.US, "%02d", now.hour)
+        } else {
+            val h12 = now.hour % 12
+            String.format(Locale.US, "%02d", if (h12 == 0) 12 else h12)
+        }
+    }
+    val minuteText = remember(now.minute) {
+        String.format(Locale.US, "%02d", now.minute)
+    }
+    val dayOfWeek = remember(now.dayOfWeek) {
+        now.format(DateTimeFormatter.ofPattern("EEE", Locale.US)).uppercase(Locale.US)
+    }
+    val monthDay = remember(now.month, now.dayOfMonth) {
+        now.format(DateTimeFormatter.ofPattern("MMM  dd", Locale.US)).uppercase(Locale.US)
+    }
+    val showRightColumn = showDate || (showBattery && battery.percent >= 0)
+
+    Row(
+        modifier = Modifier.height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showClock) {
+            Column(
+                modifier = Modifier
+                    .semantics { contentDescription = "Clock $hourText:$minuteText" }
+                    .clickable(role = Role.Button, onClick = onOpenClock)
+                    .padding(end = 18.dp),
+                verticalArrangement = Arrangement.spacedBy((-8).dp),
+            ) {
+                Text(
+                    text = hourText,
+                    style = cappedClockStyle,
+                    color = colors.ink,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = minuteText,
+                    style = cappedClockStyle,
+                    color = colors.ink,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+
+        if (showClock && showRightColumn) {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 14.dp)
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(colors.hairline),
+            )
+            Spacer(modifier = Modifier.width(18.dp))
+        }
+
+        if (showRightColumn) {
+            Column(
+                modifier = Modifier
+                    .semantics {
+                        val batteryDesc = if (showBattery && battery.percent >= 0) ", battery ${battery.percent} percent" else ""
+                        contentDescription = "$dayOfWeek $monthDay$batteryDesc"
+                    }
+                    .clickable(role = Role.Button, onClick = onOpenCalendar)
+                    .padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (showDate) {
+                    Text(
+                        text = dayOfWeek,
+                        style = typography.dateLabel,
+                        color = colors.ink.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = monthDay,
+                        style = typography.dateLabel,
+                        color = colors.ink.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(22.dp)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(colors.accent),
+                    )
+                }
+
+                if (showBattery && battery.percent >= 0) {
+                    if (showDate) Spacer(modifier = Modifier.height(10.dp))
+                    val batteryText = if (battery.isCharging) "${battery.percent}% +" else "${battery.percent}%"
+                    Text(
+                        text = batteryText,
+                        style = typography.sectionLabel,
+                        color = if (battery.isCharging) colors.accent else colors.inkMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}

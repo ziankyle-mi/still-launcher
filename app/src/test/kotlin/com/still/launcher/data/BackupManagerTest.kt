@@ -1,0 +1,84 @@
+package com.still.launcher.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BackupManagerTest {
+
+    @Test
+    fun exportAndImportRoundTripPreservesAllSettingsIncludingGraphicsWallpaperAndLock() {
+        val original = LauncherSettings(
+            polarity = ThemePolarity.PAPER,
+            accent = AccentPreset.SLATE,
+            iconStyle = IconStyle.TEXT_ONLY,
+            fontScale = FontScalePreset.LARGE,
+            graphicsQuality = GraphicsQuality.BEST,
+            customWallpaperPath = "/data/user/0/com.still.launcher/files/still_custom_wallpaper.jpg",
+            wallpaperDimAlpha = 0.75f,
+            use24HourClock = true,
+            showHomeIcons = false,
+            favoriteKeys = listOf("com.a/Main/0", "com.b/Main/0"),
+            hasSeededFavorites = true,
+            doubleTapAction = GestureAction.LOCK_SCREEN,
+            focusModeEnabled = true,
+            focusFavoritesOnlyLock = true,
+            mindfulPauseSeconds = 5,
+            focusBlockedAppKeys = setOf("com.distraction/Main/0"),
+            pausedAppKeys = setOf("com.social/Main/0"),
+            hiddenAppKeys = setOf("com.noise/Main/0"),
+            customLabels = mapOf("com.a/Main/0" to "Dial"),
+            swipeLeftAction = GestureAction.LAUNCH_APP,
+            gestureAppTargets = mapOf(GestureSlot.SWIPE_LEFT.name to "com.cam/Main/0"),
+        )
+
+        val exported = BackupManager.exportToJson(original)
+        val restored = BackupManager.importFromJson(exported).getOrThrow()
+
+        assertEquals(original, restored)
+    }
+
+    @Test
+    fun effectiveHiddenKeysCombinesHiddenAndFocusBlockedOnlyWhenFocusActive() {
+        val base = LauncherSettings(
+            hiddenAppKeys = setOf("com.hidden/A/0"),
+            focusBlockedAppKeys = setOf("com.video/A/0"),
+            focusModeEnabled = false,
+        )
+        assertEquals(setOf("com.hidden/A/0"), base.effectiveHiddenKeys)
+
+        val focusOn = base.copy(focusModeEnabled = true)
+        assertEquals(setOf("com.hidden/A/0", "com.video/A/0"), focusOn.effectiveHiddenKeys)
+    }
+
+    @Test
+    fun importIgnoresLegacyRemovedFieldsGracefully() {
+        val legacyJson = """
+            {
+              "schemaVersion": 1,
+              "appVersion": "1.0.0",
+              "settings": {
+                "showMantra": true,
+                "mantraText": "Focus.",
+                "geometryIntensity": 0.9,
+                "use24HourClock": true
+              }
+            }
+        """.trimIndent()
+        val restored = BackupManager.importFromJson(legacyJson).getOrThrow()
+        assertTrue(restored.use24HourClock)
+        assertEquals(GestureAction.LOCK_SCREEN, restored.doubleTapAction)
+    }
+
+    @Test
+    fun importRejectsEmptyOrMalformedJson() {
+        assertTrue(BackupManager.importFromJson("").isFailure)
+        assertTrue(BackupManager.importFromJson("{not-valid-json").isFailure)
+    }
+
+    @Test
+    fun importRejectsUnsupportedFutureSchemaVersion() {
+        val futureJson = """{"schemaVersion": 99, "appVersion": "9.0.0", "settings": {}}"""
+        assertTrue(BackupManager.importFromJson(futureJson).isFailure)
+    }
+}

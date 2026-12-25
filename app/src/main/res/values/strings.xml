@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">still.</string>
+    <string name="accessibility_lock_description">Used exclusively to lock the screen when you double-tap Home in still. Cannot read screen content or inputs.</string>
+    <string name="accessibility_lock_label">still. Double-tap to lock</string>
+</resources>

@@ -1,0 +1,654 @@
+package com.still.launcher.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.still.launcher.data.AccentPreset
+import com.still.launcher.data.AppEntry
+import com.still.launcher.data.AppRepository
+import com.still.launcher.data.AppSection
+import com.still.launcher.data.BackupManager
+import com.still.launcher.data.FontScalePreset
+import com.still.launcher.data.GestureAction
+import com.still.launcher.data.GestureSlot
+import com.still.launcher.data.GraphicsQuality
+import com.still.launcher.data.IconStyle
+import com.still.launcher.data.LauncherSettings
+import com.still.launcher.data.SettingsRepository
+import com.still.launcher.data.ThemePolarity
+import com.still.launcher.data.WallpaperStorage
+import com.still.launcher.domain.AppSearchMatcher
+import com.still.launcher.util.StillLockAccessibilityService
+import com.still.launcher.util.SystemActions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class LauncherDestination {
+    HOME,
+    ALL_APPS,
+    SEARCH,
+    SETTINGS,
+}
+
+enum class SettingsPage(val title: String) {
+    ROOT("still. Settings"),
+    APPEARANCE("Appearance"),
+    HOME("Home"),
+    DRAWER("App Drawer"),
+    GESTURES("Gestures"),
+    FOCUS("Focus"),
+    BACKUP("Backup & Restore"),
+    ABOUT("About"),
+}
+
+@Immutable
+data class LauncherUiState(
+    val settings: LauncherSettings = LauncherSettings(),
+    val allApps: List<AppEntry> = emptyList(),
+    val favoriteApps: List<AppEntry> = emptyList(),
+    val drawerSections: List<AppSection> = emptyList(),
+    val searchQuery: String = "",
+    val searchResults: List<AppEntry> = emptyList(),
+    val destination: LauncherDestination = LauncherDestination.HOME,
+    val settingsPage: SettingsPage = SettingsPage.ROOT,
+    val activeActionApp: AppEntry? = null,
+    val renamingApp: AppEntry? = null,
+    val mindfulPauseApp: AppEntry? = null,
+    val showLockPermissionPrompt: Boolean = false,
+    val statusNotice: String? = null,
+    val isDefaultHome: Boolean = false,
+    val isLockServiceEnabled: Boolean = false,
+    val wallpaperRevision: Int = 0,
+)
+
+private data class TransientState(
+    val searchQuery: String = "",
+    val destination: LauncherDestination = LauncherDestination.HOME,
+    val settingsPage: SettingsPage = SettingsPage.ROOT,
+    val activeActionApp: AppEntry? = null,
+    val renamingApp: AppEntry? = null,
+    val mindfulPauseApp: AppEntry? = null,
+    val showLockPermissionPrompt: Boolean = false,
+    val statusNotice: String? = null,
+    val isDefaultHome: Boolean = false,
+    val isLockServiceEnabled: Boolean = false,
+    val wallpaperRevision: Int = 0,
+)
+
+class LauncherViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val appRepository = AppRepository(application)
+    private val settingsRepository = SettingsRepository(application)
+    private val transient = MutableStateFlow(
+        TransientState(
+            isDefaultHome = SystemActions.isDefaultLauncher(application),
+            isLockServiceEnabled = StillLockAccessibilityService.isEnabled(),
+        ),
+    )
+    private var noticeJob: Job? = null
+
+    val uiState: StateFlow<LauncherUiState> = combine(
+        appRepository.apps,
+        settingsRepository.settingsFlow,
+        transient,
+    ) { rawApps, settings, nav ->
+        val decoratedApps = rawApps.map { entry ->
+            val custom = settings.customLabels[entry.componentKey]
+            if (custom != null) entry.copy(customLabel = custom) else entry
+        }
+
+        val byKey = decoratedApps.associateBy { it.componentKey }
+        val effectiveHidden = settings.effectiveHiddenKeys
+        val favorites = settings.favoriteKeys
+            .mapNotNull { byKey[it] }
+            .filterNot { settings.focusModeEnabled && it.componentKey in settings.focusBlockedAppKeys }
+        val sections = AppSearchMatcher.groupBySection(
+            apps = decoratedApps,
+            hiddenKeys = effectiveHidden,
+        )
+        val searchResults = AppSearchMatcher.filterAndRank(
+            apps = decoratedApps,
+            query = nav.searchQuery,
+            hiddenKeys = effectiveHidden,
+            launchCounts = settings.launchCounts,
+        )
+
+        LauncherUiState(
+            settings = settings,
+            allApps = decoratedApps,
+            favoriteApps = favorites,
+            drawerSections = sections,
+            searchQuery = nav.searchQuery,
+            searchResults = searchResults,
+            destination = nav.destination,
+            settingsPage = nav.settingsPage,
+            activeActionApp = nav.activeActionApp?.let { byKey[it.componentKey] ?: it },
+            renamingApp = nav.renamingApp?.let { byKey[it.componentKey] ?: it },
+            mindfulPauseApp = nav.mindfulPauseApp?.let { byKey[it.componentKey] ?: it },
+            showLockPermissionPrompt = nav.showLockPermissionPrompt,
+            statusNotice = nav.statusNotice,
+            isDefaultHome = nav.isDefaultHome,
+            isLockServiceEnabled = nav.isLockServiceEnabled,
+            wallpaperRevision = nav.wallpaperRevision,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = LauncherUiState(),
+    )
+
+    init {
+        viewModelScope.launch {
+            combine(appRepository.apps, settingsRepository.settingsFlow) { apps, settings ->
+                apps to settings
+            }.collect { (apps, settings) ->
+                if (!settings.hasSeededFavorites && apps.isNotEmpty()) {
+                    val seeded = AppSearchMatcher.seedDefaultFavorites(apps, maxCount = 5)
+                    settingsRepository.update {
+                        if (it.hasSeededFavorites) it
+                        else it.copy(favoriteKeys = seeded, hasSeededFavorites = true)
+                    }
+                }
+            }
+        }
+    }
+
+    fun refreshEnvironment() {
+        appRepository.refresh()
+        transient.value = transient.value.copy(
+            isDefaultHome = SystemActions.isDefaultLauncher(getApplication()),
+            isLockServiceEnabled = StillLockAccessibilityService.isEnabled(),
+        )
+    }
+
+    fun navigateTo(destination: LauncherDestination) {
+        val currentSettings = uiState.value.settings
+        if (currentSettings.focusModeEnabled &&
+            currentSettings.focusFavoritesOnlyLock &&
+            (destination == LauncherDestination.ALL_APPS || destination == LauncherDestination.SEARCH)
+        ) {
+            return
+        }
+        transient.value = transient.value.copy(
+            destination = destination,
+            settingsPage = if (destination == LauncherDestination.SETTINGS) SettingsPage.ROOT else transient.value.settingsPage,
+            searchQuery = if (destination == LauncherDestination.SEARCH) transient.value.searchQuery else "",
+            activeActionApp = null,
+        )
+    }
+
+    fun navigateToSettingsPage(page: SettingsPage) {
+        transient.value = transient.value.copy(
+            destination = LauncherDestination.SETTINGS,
+            settingsPage = page,
+        )
+    }
+
+    fun onBackPressed(): Boolean {
+        val current = transient.value
+        return when {
+            current.showLockPermissionPrompt -> {
+                transient.value = current.copy(showLockPermissionPrompt = false)
+                true
+            }
+            current.mindfulPauseApp != null -> {
+                transient.value = current.copy(mindfulPauseApp = null)
+                true
+            }
+            current.renamingApp != null -> {
+                transient.value = current.copy(renamingApp = null)
+                true
+            }
+            current.activeActionApp != null -> {
+                transient.value = current.copy(activeActionApp = null)
+                true
+            }
+            current.destination == LauncherDestination.SETTINGS && current.settingsPage != SettingsPage.ROOT -> {
+                transient.value = current.copy(settingsPage = SettingsPage.ROOT)
+                true
+            }
+            current.destination != LauncherDestination.HOME -> {
+                transient.value = current.copy(
+                    destination = LauncherDestination.HOME,
+                    searchQuery = "",
+                    settingsPage = SettingsPage.ROOT,
+                )
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun onHomeKeyIntent() {
+        transient.value = transient.value.copy(
+            destination = LauncherDestination.HOME,
+            settingsPage = SettingsPage.ROOT,
+            searchQuery = "",
+            activeActionApp = null,
+            renamingApp = null,
+            mindfulPauseApp = null,
+            showLockPermissionPrompt = false,
+        )
+    }
+
+    fun updateSearchQuery(query: String) {
+        transient.value = transient.value.copy(searchQuery = query)
+        val state = uiState.value
+        if (state.settings.autoLaunchSingleMatch && query.trim().length >= 2) {
+            val matches = AppSearchMatcher.filterAndRank(
+                apps = state.allApps,
+                query = query,
+                hiddenKeys = state.settings.effectiveHiddenKeys,
+                launchCounts = state.settings.launchCounts,
+            )
+            if (matches.size == 1) {
+                requestAppLaunch(matches.first())
+            }
+        }
+    }
+
+    fun launchTopSearchMatch() {
+        val top = uiState.value.searchResults.firstOrNull() ?: return
+        requestAppLaunch(top)
+    }
+
+    fun requestAppLaunch(entry: AppEntry, bypassFocusBlock: Boolean = false) {
+        val settings = uiState.value.settings
+        if (!bypassFocusBlock &&
+            settings.focusModeEnabled &&
+            entry.componentKey in settings.focusBlockedAppKeys
+        ) {
+            showNotice("${entry.displayLabel} is muted in Focus mode.")
+            return
+        }
+        val needsPause = settings.mindfulPauseSeconds > 0 &&
+            entry.componentKey in settings.pausedAppKeys
+        if (needsPause) {
+            transient.value = transient.value.copy(
+                mindfulPauseApp = entry,
+                activeActionApp = null,
+            )
+        } else {
+            launchAppImmediately(entry)
+        }
+    }
+
+    fun confirmMindfulLaunch() {
+        val app = transient.value.mindfulPauseApp ?: return
+        transient.value = transient.value.copy(mindfulPauseApp = null)
+        launchAppImmediately(app)
+    }
+
+    fun dismissMindfulPause() {
+        transient.value = transient.value.copy(mindfulPauseApp = null)
+    }
+
+    private fun launchAppImmediately(entry: AppEntry) {
+        val info = appRepository.resolveActivityInfo(entry.componentKey)
+        val launched = SystemActions.launchApp(getApplication(), entry, info)
+        if (launched) {
+            viewModelScope.launch {
+                settingsRepository.update { current ->
+                    val nextCount = (current.launchCounts[entry.componentKey] ?: 0) + 1
+                    current.copy(launchCounts = current.launchCounts + (entry.componentKey to nextCount))
+                }
+            }
+            transient.value = transient.value.copy(
+                destination = LauncherDestination.HOME,
+                searchQuery = "",
+                activeActionApp = null,
+            )
+        } else {
+            showNotice("Could not launch ${entry.displayLabel}.")
+        }
+    }
+
+    fun triggerGesture(slot: GestureSlot) {
+        val settings = uiState.value.settings
+        when (settings.actionFor(slot)) {
+            GestureAction.NONE -> Unit
+            GestureAction.OPEN_DRAWER -> {
+                if (settings.autoOpenKeyboardOnDrawer) {
+                    navigateTo(LauncherDestination.SEARCH)
+                } else {
+                    navigateTo(LauncherDestination.ALL_APPS)
+                }
+            }
+            GestureAction.OPEN_SEARCH -> navigateTo(LauncherDestination.SEARCH)
+            GestureAction.EXPAND_NOTIFICATIONS -> SystemActions.expandNotificationShade(getApplication())
+            GestureAction.LOCK_SCREEN -> requestLockScreen()
+            GestureAction.TOGGLE_FOCUS_MODE -> toggleFocusMode()
+            GestureAction.OPEN_SETTINGS -> navigateTo(LauncherDestination.SETTINGS)
+            GestureAction.LAUNCH_APP -> {
+                val targetKey = settings.gestureAppTargets[slot.name]
+                val targetApp = uiState.value.allApps.firstOrNull { it.componentKey == targetKey }
+                if (targetApp != null) {
+                    requestAppLaunch(targetApp)
+                } else {
+                    showNotice("No app assigned to ${slot.label.lowercase()}.")
+                }
+            }
+        }
+    }
+
+    fun requestLockScreen() {
+        if (!StillLockAccessibilityService.lockScreenNow()) {
+            transient.value = transient.value.copy(showLockPermissionPrompt = true)
+        }
+    }
+
+    fun dismissLockPermissionPrompt() {
+        transient.value = transient.value.copy(showLockPermissionPrompt = false)
+    }
+
+    fun openAccessibilitySettings() {
+        transient.value = transient.value.copy(showLockPermissionPrompt = false)
+        StillLockAccessibilityService.openAccessibilitySettings(getApplication())
+    }
+
+    fun setCustomWallpaperFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val saved = WallpaperStorage.saveFromUri(getApplication(), uri)
+            saved.fold(
+                onSuccess = { path ->
+                    settingsRepository.update { it.copy(customWallpaperPath = path) }
+                    transient.value = transient.value.copy(
+                        wallpaperRevision = transient.value.wallpaperRevision + 1,
+                    )
+                    showNotice("Wallpaper updated.")
+                },
+                onFailure = { err ->
+                    showNotice(err.message ?: "Could not load image.")
+                },
+            )
+        }
+    }
+
+    fun clearCustomWallpaper() {
+        viewModelScope.launch {
+            WallpaperStorage.clear(getApplication())
+            settingsRepository.update { it.copy(customWallpaperPath = null) }
+            transient.value = transient.value.copy(
+                wallpaperRevision = transient.value.wallpaperRevision + 1,
+            )
+            showNotice("Wallpaper cleared.")
+        }
+    }
+
+    fun setWallpaperDimAlpha(alpha: Float) {
+        updateSettings { it.copy(wallpaperDimAlpha = alpha.coerceIn(0.25f, 0.85f)) }
+    }
+
+    fun openAppActions(entry: AppEntry) {
+        transient.value = transient.value.copy(activeActionApp = entry)
+    }
+
+    fun dismissAppActions() {
+        transient.value = transient.value.copy(activeActionApp = null)
+    }
+
+    fun openRenameDialog(entry: AppEntry) {
+        transient.value = transient.value.copy(activeActionApp = null, renamingApp = entry)
+    }
+
+    fun dismissRenameDialog() {
+        transient.value = transient.value.copy(renamingApp = null)
+    }
+
+    fun saveCustomLabel(entry: AppEntry, newLabel: String) {
+        val trimmed = newLabel.trim()
+        transient.value = transient.value.copy(renamingApp = null)
+        viewModelScope.launch {
+            settingsRepository.update { current ->
+                val updated = if (trimmed.isEmpty() || trimmed == entry.rawLabel) {
+                    current.customLabels - entry.componentKey
+                } else {
+                    current.customLabels + (entry.componentKey to trimmed)
+                }
+                current.copy(customLabels = updated)
+            }
+        }
+        showNotice(if (trimmed.isEmpty()) "Label reset." else "Renamed to $trimmed.")
+    }
+
+    fun toggleFavorite(entry: AppEntry) {
+        transient.value = transient.value.copy(activeActionApp = null)
+        val currentlyFav = entry.componentKey in uiState.value.settings.favoriteKeys
+        viewModelScope.launch {
+            settingsRepository.update { current ->
+                val list = current.favoriteKeys.toMutableList()
+                if (entry.componentKey in list) {
+                    list.remove(entry.componentKey)
+                } else {
+                    if (list.size >= 8) {
+                        return@update current
+                    }
+                    list.add(entry.componentKey)
+                }
+                current.copy(favoriteKeys = list, hasSeededFavorites = true)
+            }
+        }
+        if (!currentlyFav && uiState.value.settings.favoriteKeys.size >= 8) {
+            showNotice("Home holds up to 8 favorites.")
+        } else {
+            showNotice(if (currentlyFav) "Removed from Home." else "Pinned to Home.")
+        }
+    }
+
+    fun moveFavorite(componentKey: String, delta: Int) {
+        viewModelScope.launch {
+            settingsRepository.update { current ->
+                val list = current.favoriteKeys.toMutableList()
+                val idx = list.indexOf(componentKey)
+                val target = (idx + delta).coerceIn(0, (list.size - 1).coerceAtLeast(0))
+                if (idx >= 0 && idx != target) {
+                    val item = list.removeAt(idx)
+                    list.add(target, item)
+                }
+                current.copy(favoriteKeys = list)
+            }
+        }
+    }
+
+    fun toggleHiddenApp(entry: AppEntry) {
+        transient.value = transient.value.copy(activeActionApp = null)
+        val isHidden = entry.componentKey in uiState.value.settings.hiddenAppKeys
+        viewModelScope.launch {
+            settingsRepository.update { current ->
+                val nextHidden = if (entry.componentKey in current.hiddenAppKeys) {
+                    current.hiddenAppKeys - entry.componentKey
+                } else {
+                    current.hiddenAppKeys + entry.componentKey
+                }
+                val nextFavs = if (entry.componentKey in nextHidden) {
+                    current.favoriteKeys - entry.componentKey
+                } else {
+                    current.favoriteKeys
+                }
+                current.copy(hiddenAppKeys = nextHidden, favoriteKeys = nextFavs)
+            }
+        }
+        showNotice(if (isHidden) "${entry.displayLabel} restored." else "${entry.displayLabel} hidden.")
+    }
+
+    fun toggleFocusBlockedApp(entry: AppEntry) {
+        transient.value = transient.value.copy(activeActionApp = null)
+        val isBlocked = entry.componentKey in uiState.value.settings.focusBlockedAppKeys
+        viewModelScope.launch {
+            settingsRepository.update { current ->
+                val next = if (entry.componentKey in current.focusBlockedAppKeys) {
+                    current.focusBlockedAppKeys - entry.componentKey
+                } else {
+                    current.focusBlockedAppKeys + entry.componentKey
+                }
+                current.copy(focusBlockedAppKeys = next)
+            }
+        }
+        showNotice(
+            if (isBlocked) "${entry.displayLabel} allowed in Focus."
+            else "${entry.displayLabel} muted during Focus.",
+        )
+    }
+
+    fun togglePausedApp(entry: AppEntry) {
+        transient.value = transient.value.copy(activeActionApp = null)
+        val isPaused = entry.componentKey in uiState.value.settings.pausedAppKeys
+        viewModelScope.launch {
+            settingsRepository.update { current ->
+                val next = if (entry.componentKey in current.pausedAppKeys) {
+                    current.pausedAppKeys - entry.componentKey
+                } else {
+                    current.pausedAppKeys + entry.componentKey
+                }
+                current.copy(pausedAppKeys = next)
+            }
+        }
+        showNotice(
+            if (isPaused) "Pause removed for ${entry.displayLabel}."
+            else "Mindful pause on ${entry.displayLabel}.",
+        )
+    }
+
+    fun openAppInfo(entry: AppEntry) {
+        transient.value = transient.value.copy(activeActionApp = null)
+        SystemActions.openAppInfo(
+            getApplication(),
+            entry,
+            appRepository.resolveActivityInfo(entry.componentKey),
+        )
+    }
+
+    fun uninstallApp(entry: AppEntry) {
+        transient.value = transient.value.copy(activeActionApp = null)
+        SystemActions.uninstallApp(getApplication(), entry)
+    }
+
+    fun openClock() = SystemActions.openClockApp(getApplication())
+    fun openCalendar() = SystemActions.openCalendarApp(getApplication())
+    fun openDefaultHomeSettings() = SystemActions.openDefaultHomeSettings(getApplication())
+
+    // Settings mutators
+    fun setPolarity(polarity: ThemePolarity) = updateSettings { it.copy(polarity = polarity) }
+    fun setAccent(accent: AccentPreset) = updateSettings { it.copy(accent = accent) }
+    fun setIconStyle(style: IconStyle) = updateSettings { it.copy(iconStyle = style) }
+    fun setFontScale(scale: FontScalePreset) = updateSettings { it.copy(fontScale = scale) }
+    fun setGraphicsQuality(quality: GraphicsQuality) {
+        updateSettings { it.copy(graphicsQuality = quality) }
+        showNotice("Graphics: ${quality.label}.")
+    }
+
+    fun setShowGeometryBackdrop(show: Boolean) = updateSettings { it.copy(showGeometryBackdrop = show) }
+    fun setUse24HourClock(use24h: Boolean) = updateSettings { it.copy(use24HourClock = use24h) }
+    fun setShowClock(show: Boolean) = updateSettings { it.copy(showClock = show) }
+    fun setShowDate(show: Boolean) = updateSettings { it.copy(showDate = show) }
+    fun setShowBattery(show: Boolean) = updateSettings { it.copy(showBattery = show) }
+    fun setShowHomeIcons(show: Boolean) = updateSettings { it.copy(showHomeIcons = show) }
+    fun setShowDrawerIcons(show: Boolean) = updateSettings { it.copy(showDrawerIcons = show) }
+    fun setShowAlphabetIndex(show: Boolean) = updateSettings { it.copy(showAlphabetIndex = show) }
+    fun setAutoOpenKeyboardOnDrawer(auto: Boolean) = updateSettings { it.copy(autoOpenKeyboardOnDrawer = auto) }
+    fun setAutoLaunchSingleMatch(auto: Boolean) = updateSettings { it.copy(autoLaunchSingleMatch = auto) }
+    fun setGestureAction(slot: GestureSlot, action: GestureAction) = updateSettings { it.withAction(slot, action) }
+    fun setGestureAppTarget(slot: GestureSlot, componentKey: String) = updateSettings {
+        it.copy(gestureAppTargets = it.gestureAppTargets + (slot.name to componentKey))
+    }
+
+    fun toggleFocusMode() {
+        val next = !uiState.value.settings.focusModeEnabled
+        updateSettings { it.copy(focusModeEnabled = next) }
+        showNotice(if (next) "Focus mode on." else "Focus mode off.")
+    }
+
+    fun setFocusMode(enabled: Boolean) {
+        updateSettings { it.copy(focusModeEnabled = enabled) }
+        showNotice(if (enabled) "Focus mode on." else "Focus mode off.")
+    }
+
+    fun setFocusFavoritesOnlyLock(lock: Boolean) = updateSettings { it.copy(focusFavoritesOnlyLock = lock) }
+    fun setMindfulPauseSeconds(seconds: Int) = updateSettings { it.copy(mindfulPauseSeconds = seconds) }
+
+    fun exportBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            val payload = BackupManager.exportToJson(uiState.value.settings)
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                    } ?: error("Cannot write to selected file.")
+                }
+            }
+            showNotice(if (result.isSuccess) "Backup exported." else "Export failed.")
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val raw = getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: error("Cannot read selected file.")
+                    BackupManager.importFromJson(raw).getOrThrow()
+                }
+            }
+            result.fold(
+                onSuccess = { imported ->
+                    settingsRepository.replaceAll(imported)
+                    showNotice("Backup restored.")
+                },
+                onFailure = { err ->
+                    showNotice(err.message ?: "Invalid backup file.")
+                },
+            )
+        }
+    }
+
+    fun resetAllSettings() {
+        viewModelScope.launch {
+            WallpaperStorage.clear(getApplication())
+            val seeded = AppSearchMatcher.seedDefaultFavorites(uiState.value.allApps, maxCount = 5)
+            settingsRepository.replaceAll(
+                LauncherSettings(favoriteKeys = seeded, hasSeededFavorites = true),
+            )
+            transient.value = transient.value.copy(
+                wallpaperRevision = transient.value.wallpaperRevision + 1,
+            )
+            showNotice("Settings reset to defaults.")
+        }
+    }
+
+    suspend fun loadSystemIcon(componentKey: String): ImageBitmap? =
+        appRepository.loadSystemIcon(componentKey)
+
+    private fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {
+        viewModelScope.launch {
+            settingsRepository.update(transform)
+        }
+    }
+
+    private fun showNotice(message: String) {
+        noticeJob?.cancel()
+        transient.value = transient.value.copy(statusNotice = message)
+        noticeJob = viewModelScope.launch {
+            delay(2_200)
+            if (transient.value.statusNotice == message) {
+                transient.value = transient.value.copy(statusNotice = null)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        appRepository.dispose()
+    }
+}
