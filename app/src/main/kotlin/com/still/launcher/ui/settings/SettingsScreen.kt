@@ -25,13 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.still.launcher.BuildConfig
 import com.still.launcher.domain.StillGlyph
 import com.still.launcher.ui.SettingsPage
-import com.still.launcher.ui.components.SteppedHeaderDivider
 import com.still.launcher.ui.components.StillIcon
 import com.still.launcher.ui.theme.StillTheme
 
@@ -52,9 +49,7 @@ fun SettingsRootScreen(
             .navigationBarsPadding(),
     ) {
         SettingsTopBar(
-            title = "still. Settings",
-            highlightBrandPeriod = true,
-            withSageBevel = true,
+            title = "Settings",
             onBack = onBack,
         )
 
@@ -107,6 +102,13 @@ fun SettingsRootScreen(
                 subtitle = "Hide apps, focus mode",
                 onClick = { onSelectPage(SettingsPage.FOCUS) },
             )
+            HorizontalDivider(thickness = 1.dp, color = colors.hairline)
+            SettingsNavRow(
+                glyph = StillGlyph.BELL,
+                title = "Notifications",
+                subtitle = "Block, hide, or snooze alerts",
+                onClick = { onSelectPage(SettingsPage.NOTIFICATIONS) },
+            )
 
             Spacer(modifier = Modifier.height(28.dp))
             Text(
@@ -127,7 +129,7 @@ fun SettingsRootScreen(
             SettingsNavRow(
                 glyph = StillGlyph.INFO,
                 title = "About",
-                subtitle = "still. v1.0.0",
+                subtitle = "Version ${BuildConfig.VERSION_NAME}",
                 onClick = { onSelectPage(SettingsPage.ABOUT) },
             )
             Spacer(modifier = Modifier.height(32.dp))
@@ -139,8 +141,6 @@ fun SettingsRootScreen(
 internal fun SettingsTopBar(
     title: String,
     onBack: () -> Unit,
-    highlightBrandPeriod: Boolean = false,
-    withSageBevel: Boolean = false,
 ) {
     val colors = StillTheme.colors
     val typography = StillTheme.typography
@@ -168,28 +168,16 @@ internal fun SettingsTopBar(
                 )
             }
             Spacer(modifier = Modifier.width(6.dp))
-            if (highlightBrandPeriod && title.startsWith("still.")) {
-                Text(
-                    text = buildAnnotatedString {
-                        append("still")
-                        withStyle(SpanStyle(color = colors.accent)) {
-                            append(".")
-                        }
-                        append(title.removePrefix("still."))
-                    },
-                    style = typography.screenTitle,
-                    color = colors.ink,
-                )
-            } else {
-                Text(
-                    text = title,
-                    style = typography.screenTitle,
-                    color = colors.ink,
-                )
-            }
+            Text(
+                text = title,
+                style = typography.screenTitle,
+                color = colors.ink,
+            )
         }
-        SteppedHeaderDivider(
-            withSageBevel = withSageBevel,
+        Spacer(modifier = Modifier.height(10.dp))
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = colors.hairline,
             modifier = Modifier.padding(start = 8.dp),
         )
     }

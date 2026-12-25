@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
-        <!-- Optional AccessibilityService for instant hardware lock (accessibility flavor only) -->
+        <!-- Optional AccessibilityService for instant hardware lock (full flavor only) -->
         <service
             android:name=".util.StillLockAccessibilityService"
             android:exported="false"
@@ -14,6 +14,17 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/still_accessibility_service" />
+        </service>
+
+        <!-- Optional NotificationListenerService for live per-app block/hide/snooze (full flavor only) -->
+        <service
+            android:name=".util.StillNotificationListenerService"
+            android:exported="false"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
     </application>
 

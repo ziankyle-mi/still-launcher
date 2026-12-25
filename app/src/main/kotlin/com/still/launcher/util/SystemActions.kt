@@ -113,4 +113,54 @@ object SystemActions {
             expandMethod.invoke(service)
         }
     }
+
+    fun openAppNotificationSettings(context: Context, packageName: String) {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val opened = runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (!opened) {
+            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(fallback) }
+        }
+    }
+
+    fun openSystemNotificationSettings(context: Context) {
+        val candidates = listOf(
+            Intent(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS),
+            Intent("android.settings.NOTIFICATION_SETTINGS"),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val opened = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (opened) return
+        }
+    }
+
+    fun openDoNotDisturbSettings(context: Context) {
+        val candidates = listOf(
+            Intent("android.settings.ZEN_MODE_SETTINGS"),
+            Intent("android.settings.ZEN_MODE_PRIORITY_SETTINGS"),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val opened = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (opened) return
+        }
+    }
 }

@@ -1,11 +1,12 @@
 package com.still.launcher.ui.settings
 
+import android.content.ActivityNotFoundException
 import android.net.Uri
+import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -39,12 +39,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.still.launcher.BuildConfig
@@ -56,6 +60,7 @@ import com.still.launcher.data.GestureSlot
 import com.still.launcher.data.GraphicsQuality
 import com.still.launcher.data.IconStyle
 import com.still.launcher.data.LauncherSettings
+import com.still.launcher.data.NotificationRule
 import com.still.launcher.data.ThemePolarity
 import com.still.launcher.domain.StillGlyph
 import com.still.launcher.ui.LauncherUiState
@@ -82,7 +87,6 @@ fun SettingsSubScreenHost(
     ) {
         SettingsTopBar(
             title = page.title,
-            withSageBevel = false,
             onBack = onBack,
         )
 
@@ -98,6 +102,7 @@ fun SettingsSubScreenHost(
                 SettingsPage.DRAWER -> DrawerSettingsPage(uiState.settings, viewModel)
                 SettingsPage.GESTURES -> GesturesSettingsPage(uiState, viewModel)
                 SettingsPage.FOCUS -> FocusSettingsPage(uiState, viewModel)
+                SettingsPage.NOTIFICATIONS -> NotificationsSettingsPage(uiState, viewModel)
                 SettingsPage.BACKUP -> BackupSettingsPage(viewModel)
                 SettingsPage.ABOUT -> AboutSettingsPage(uiState.isDefaultHome, viewModel)
                 SettingsPage.ROOT -> Unit
@@ -114,12 +119,33 @@ private fun AppearancePage(
 ) {
     val colors = StillTheme.colors
     val typography = StillTheme.typography
+    val context = LocalContext.current
     val hasWallpaper = !settings.customWallpaperPath.isNullOrBlank()
+
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.setCustomWallpaperFromUri(context, uri)
+    }
 
     val wallpaperPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri: Uri? ->
-        if (uri != null) viewModel.setCustomWallpaperFromUri(uri)
+        if (uri != null) viewModel.setCustomWallpaperFromUri(context, uri)
+    }
+
+    fun launchWallpaperPicker() {
+        try {
+            if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
+                wallpaperPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            } else {
+                documentPicker.launch(arrayOf("image/*"))
+            }
+        } catch (_: ActivityNotFoundException) {
+            documentPicker.launch(arrayOf("image/*"))
+        }
     }
 
     SectionHeader("GRAPHICS & MOTION")
@@ -159,9 +185,7 @@ private fun AppearancePage(
             )
         }
         InlineControl(if (hasWallpaper) "change" else "choose") {
-            wallpaperPicker.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-            )
+            launchWallpaperPicker()
         }
         if (hasWallpaper) {
             InlineControl("remove", accent = false) { viewModel.clearCustomWallpaper() }
@@ -447,9 +471,7 @@ private fun GesturesSettingsPage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surface)
-                    .padding(14.dp),
+                    .padding(bottom = 14.dp),
             ) {
                 ChoiceRow(
                     options = GestureAction.entries,
@@ -488,7 +510,6 @@ private fun GesturesSettingsPage(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
         }
         HairlineDivider()
     }
@@ -530,55 +551,32 @@ private fun FocusSettingsPage(
 
     Spacer(modifier = Modifier.height(24.dp))
 
-    // Clean two-tab switch: Focus Shield vs. Hidden Apps
+    // Pure-text two-tab switch: Focus Shield vs. Hidden Apps
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         val shieldCount = settings.focusBlockedAppKeys.size + settings.pausedAppKeys.size
         val hiddenCount = settings.hiddenAppKeys.size
-        FocusTabPill(
+        TextTab(
             label = "Focus apps ($shieldCount)",
             selected = activeTab == 0,
             onClick = { activeTab = 0 },
-            modifier = Modifier.weight(1f),
         )
-        FocusTabPill(
+        TextTab(
             label = "Hidden apps ($hiddenCount)",
             selected = activeTab == 1,
             onClick = { activeTab = 1 },
-            modifier = Modifier.weight(1f),
         )
     }
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    // Inline quick filter so managing lots of apps is effortless
-    BasicTextField(
+    // Inline quick filter (hairline underline, zero bordered pill box)
+    InlineFilterField(
         value = filterQuery,
         onValueChange = { filterQuery = it },
-        singleLine = true,
-        textStyle = typography.settingSubtitle.copy(color = colors.ink),
-        cursorBrush = SolidColor(colors.accent),
-        decorationBox = { inner ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.hairline, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                if (filterQuery.isEmpty()) {
-                    Text(
-                        text = "/ Filter apps...",
-                        style = typography.settingSubtitle,
-                        color = colors.inkMuted,
-                    )
-                }
-                inner()
-            }
-        },
+        placeholder = "/ Filter apps...",
     )
 
     Spacer(modifier = Modifier.height(12.dp))
@@ -680,7 +678,291 @@ private fun FocusSettingsPage(
 }
 
 @Composable
-private fun FocusTabPill(
+private fun NotificationsSettingsPage(
+    uiState: LauncherUiState,
+    viewModel: LauncherViewModel,
+) {
+    val settings = uiState.settings
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Rules, 1 = Quiet digest
+    var filterQuery by remember { mutableStateOf("") }
+
+    if (BuildConfig.HAS_NOTIFICATION_LISTENER) {
+        ActionButtonRow(
+            title = "Notification access",
+            subtitle = if (uiState.isNotificationAccessGranted) {
+                "Enabled. Block, hide, and snooze rules run locally on-device."
+            } else {
+                "Grant notification access so still. can block, hide, or snooze alerts."
+            },
+            actionLabel = if (uiState.isNotificationAccessGranted) "active" else "enable",
+            onClick = viewModel::openNotificationAccessSettings,
+        )
+        HairlineDivider()
+        ToggleSettingRow(
+            title = "Silence muted apps in Focus",
+            subtitle = "Move alerts from Focus-muted apps into Quiet digest while Focus is on",
+            checked = settings.silenceFocusAppsNotifications,
+            onCheckedChange = viewModel::setSilenceFocusAppsNotifications,
+        )
+        HairlineDivider()
+
+        Spacer(modifier = Modifier.height(20.dp))
+        SectionHeader("SNOOZE DURATION")
+        ChoiceRow(
+            options = listOf(15, 60, 120),
+            selected = settings.notificationSnoozeMinutes,
+            label = {
+                when (it) {
+                    15 -> "15m"
+                    60 -> "1h"
+                    else -> "2h"
+                }
+            },
+            onSelect = viewModel::setNotificationSnoozeMinutes,
+        )
+
+        Spacer(modifier = Modifier.height(22.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            TextTab(
+                label = "App rules (${settings.notificationRules.size})",
+                selected = activeTab == 0,
+                onClick = { activeTab = 0 },
+            )
+            TextTab(
+                label = "Quiet digest (${uiState.quietDigest.size})",
+                selected = activeTab == 1,
+                onClick = { activeTab = 1 },
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (activeTab == 0) {
+            InlineFilterField(
+                value = filterQuery,
+                onValueChange = { filterQuery = it },
+                placeholder = "/ Filter apps...",
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "HIDE moves alerts to Quiet digest. SNOOZE delays them. BLOCK clears them. Calls and alarms are never touched.",
+                style = typography.caption,
+                color = colors.inkMuted,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val uniqueApps = remember(uiState.allApps, filterQuery) {
+                val q = filterQuery.trim().lowercase()
+                uiState.allApps
+                    .distinctBy { it.packageName }
+                    .filter {
+                        q.isEmpty() ||
+                            it.displayLabel.lowercase().contains(q) ||
+                            it.rawLabel.lowercase().contains(q)
+                    }
+            }
+
+            uniqueApps.forEach { app ->
+                val activeRule = settings.notificationRules[app.packageName] ?: NotificationRule.ALLOW
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.openAppNotificationSettings(app.packageName) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = app.displayLabel,
+                            style = typography.settingTitle,
+                            color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "system",
+                            style = typography.indexLetter,
+                            color = colors.inkMuted,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        NotificationRule.entries.forEach { rule ->
+                            MicroTagToggle(
+                                label = rule.label.uppercase(),
+                                active = activeRule == rule,
+                                onClick = { viewModel.setNotificationRule(app.packageName, rule) },
+                            )
+                        }
+                    }
+                }
+                HairlineDivider()
+            }
+        } else {
+            if (uiState.quietDigest.isEmpty()) {
+                Text(
+                    text = "No hidden notifications caught yet.",
+                    style = typography.settingSubtitle,
+                    color = colors.inkMuted,
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    InlineControl("clear all", accent = false) { viewModel.clearQuietDigest() }
+                }
+                uiState.quietDigest.forEach { item ->
+                    val relativeTime = DateUtils.getRelativeTimeSpanString(
+                        item.postedAtMillis,
+                        System.currentTimeMillis(),
+                        DateUtils.MINUTE_IN_MILLIS,
+                    ).toString()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.launchPackage(item.packageName) }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${item.appLabel}  ·  $relativeTime",
+                                style = typography.sectionLabel,
+                                color = colors.inkMuted,
+                            )
+                            if (item.title.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = item.title,
+                                    style = typography.settingTitle,
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (item.text.isNotBlank()) {
+                                Text(
+                                    text = item.text,
+                                    style = typography.settingSubtitle,
+                                    color = colors.inkMuted,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        InlineControl("dismiss", accent = false) {
+                            viewModel.dismissDigestItem(item.key)
+                        }
+                    }
+                    HairlineDivider()
+                }
+            }
+        }
+    } else {
+        Text(
+            text = "This Play-Protect-clean build controls app alerts through Android's native settings. For automatic live block, hide, and snooze inside still., install the full APK from Releases.",
+            style = typography.caption,
+            color = colors.inkMuted,
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        HairlineDivider()
+        ActionButtonRow(
+            title = "Do Not Disturb",
+            subtitle = "Silence alerts and set Focus schedules",
+            actionLabel = "open",
+            onClick = viewModel::openDoNotDisturbSettings,
+        )
+        HairlineDivider()
+        ActionButtonRow(
+            title = "System notification settings",
+            subtitle = "Enable snoozing, notification history, and priority rules",
+            actionLabel = "open",
+            onClick = viewModel::openSystemNotificationSettings,
+        )
+        HairlineDivider()
+
+        Spacer(modifier = Modifier.height(20.dp))
+        SectionHeader("PER-APP NOTIFICATIONS")
+        Spacer(modifier = Modifier.height(8.dp))
+        InlineFilterField(
+            value = filterQuery,
+            onValueChange = { filterQuery = it },
+            placeholder = "/ Filter apps...",
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        val uniqueApps = remember(uiState.allApps, filterQuery) {
+            val q = filterQuery.trim().lowercase()
+            uiState.allApps
+                .distinctBy { it.packageName }
+                .filter {
+                    q.isEmpty() ||
+                        it.displayLabel.lowercase().contains(q) ||
+                        it.rawLabel.lowercase().contains(q)
+                }
+        }
+        uniqueApps.forEach { app ->
+            AppToggleItem(
+                app = app,
+                actionLabel = "manage",
+                highlighted = true,
+                onClick = { viewModel.openAppNotificationSettings(app.packageName) },
+            )
+            HairlineDivider()
+        }
+    }
+}
+
+@Composable
+private fun InlineFilterField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = typography.settingSubtitle.copy(color = colors.ink),
+        cursorBrush = SolidColor(colors.accent),
+        decorationBox = { inner ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp),
+                ) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = typography.settingSubtitle,
+                            color = colors.inkMuted,
+                        )
+                    }
+                    inner()
+                }
+                HairlineDivider()
+            }
+        },
+    )
+}
+
+@Composable
+private fun TextTab(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -688,25 +970,31 @@ private fun FocusTabPill(
 ) {
     val colors = StillTheme.colors
     val typography = StillTheme.typography
+    val accent = colors.accent
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .heightIn(min = 42.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) colors.accent else colors.surface)
-            .border(
-                width = 1.dp,
-                color = if (selected) colors.accent else colors.hairline,
-                shape = RoundedCornerShape(8.dp),
-            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        contentAlignment = Alignment.Center,
+            .drawBehind {
+                if (selected) {
+                    val stroke = 1.5.dp.toPx()
+                    drawLine(
+                        color = accent,
+                        start = Offset(0f, size.height - stroke),
+                        end = Offset(size.width, size.height - stroke),
+                        strokeWidth = stroke,
+                    )
+                }
+            }
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             text = label,
-            style = typography.caption,
-            color = if (selected) colors.onAccent else colors.ink,
+            style = typography.settingSubtitle.copy(
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            ),
+            color = if (selected) colors.accent else colors.inkMuted,
         )
     }
 }
@@ -722,22 +1010,16 @@ private fun MicroTagToggle(
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .heightIn(min = 34.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (active) colors.accent else colors.surface)
-            .border(
-                width = 1.dp,
-                color = if (active) colors.accent else colors.hairline,
-                shape = RoundedCornerShape(6.dp),
-            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = typography.indexLetter,
-            color = if (active) colors.onAccent else colors.inkMuted,
+            style = typography.indexLetter.copy(
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = if (active) colors.accent else colors.inkMuted,
         )
     }
 }
@@ -835,6 +1117,9 @@ private fun AboutSettingsPage(
     val permissionsSummary = buildString {
         append("• QUERY_ALL_PACKAGES — used strictly on-device to list and launch installed apps.\n")
         append("• EXPAND_STATUS_BAR — used only when swipe-down is bound to notifications.\n")
+        if (BuildConfig.HAS_NOTIFICATION_LISTENER) {
+            append("• Notification listener (optional) — filters, hides, and snoozes alerts locally in RAM.\n")
+        }
         if (BuildConfig.HAS_ACCESSIBILITY_LOCK) {
             append("• Accessibility (optional) — used solely for double-tap screen lock with zero content reading.\n")
         }
@@ -910,33 +1195,39 @@ private fun <T> ChoiceRow(
 ) {
     val colors = StillTheme.colors
     val typography = StillTheme.typography
+    val accent = colors.accent
 
-    Spacer(modifier = Modifier.height(10.dp))
+    Spacer(modifier = Modifier.height(6.dp))
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEach { option ->
             val isSelected = option == selected
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .heightIn(min = 40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (isSelected) colors.accent else colors.surface)
-                    .border(
-                        width = 1.dp,
-                        color = if (isSelected) colors.accent else colors.hairline,
-                        shape = RoundedCornerShape(8.dp),
-                    )
                     .clickable { onSelect(option) }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center,
+                    .drawBehind {
+                        if (isSelected) {
+                            val stroke = 1.5.dp.toPx()
+                            drawLine(
+                                color = accent,
+                                start = Offset(0f, size.height - stroke - 4.dp.toPx()),
+                                end = Offset(size.width, size.height - stroke - 4.dp.toPx()),
+                                strokeWidth = stroke,
+                            )
+                        }
+                    }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
                     text = label(option),
-                    style = typography.settingSubtitle,
-                    color = if (isSelected) colors.onAccent else colors.ink,
+                    style = typography.settingSubtitle.copy(
+                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    color = if (isSelected) colors.accent else colors.inkMuted,
                 )
             }
         }

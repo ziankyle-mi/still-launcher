@@ -1,6 +1,7 @@
 package com.still.launcher.ui
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -12,17 +13,21 @@ import com.still.launcher.data.AppEntry
 import com.still.launcher.data.AppRepository
 import com.still.launcher.data.AppSection
 import com.still.launcher.data.BackupManager
+import com.still.launcher.data.CaughtNotification
 import com.still.launcher.data.FontScalePreset
 import com.still.launcher.data.GestureAction
 import com.still.launcher.data.GestureSlot
 import com.still.launcher.data.GraphicsQuality
 import com.still.launcher.data.IconStyle
 import com.still.launcher.data.LauncherSettings
+import com.still.launcher.data.NotificationRule
 import com.still.launcher.data.SettingsRepository
 import com.still.launcher.data.ThemePolarity
 import com.still.launcher.data.WallpaperStorage
 import com.still.launcher.domain.AppSearchMatcher
+import com.still.launcher.util.NotificationFilterEngine
 import com.still.launcher.util.StillLockAccessibilityService
+import com.still.launcher.util.StillNotificationListenerService
 import com.still.launcher.util.SystemActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,12 +48,13 @@ enum class LauncherDestination {
 }
 
 enum class SettingsPage(val title: String) {
-    ROOT("still. Settings"),
+    ROOT("Settings"),
     APPEARANCE("Appearance"),
     HOME("Home"),
     DRAWER("App Drawer"),
     GESTURES("Gestures"),
     FOCUS("Focus"),
+    NOTIFICATIONS("Notifications"),
     BACKUP("Backup & Restore"),
     ABOUT("About"),
 }
@@ -71,6 +77,8 @@ data class LauncherUiState(
     val statusNotice: String? = null,
     val isDefaultHome: Boolean = false,
     val isLockServiceEnabled: Boolean = false,
+    val isNotificationAccessGranted: Boolean = false,
+    val quietDigest: List<CaughtNotification> = emptyList(),
     val wallpaperRevision: Int = 0,
 )
 
@@ -86,6 +94,7 @@ private data class TransientState(
     val statusNotice: String? = null,
     val isDefaultHome: Boolean = false,
     val isLockServiceEnabled: Boolean = false,
+    val isNotificationAccessGranted: Boolean = false,
     val wallpaperRevision: Int = 0,
 )
 
@@ -97,6 +106,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         TransientState(
             isDefaultHome = SystemActions.isDefaultLauncher(application),
             isLockServiceEnabled = StillLockAccessibilityService.isEnabled(),
+            isNotificationAccessGranted = BuildConfig.HAS_NOTIFICATION_LISTENER &&
+                StillNotificationListenerService.isAccessGranted(application),
         ),
     )
     private var noticeJob: Job? = null
@@ -105,10 +116,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         appRepository.apps,
         settingsRepository.settingsFlow,
         transient,
-    ) { rawApps, settings, nav ->
+        NotificationFilterEngine.quietDigest,
+    ) { rawApps, settings, nav, digest ->
         val decoratedApps = rawApps.map { entry ->
             val custom = settings.customLabels[entry.componentKey]
             if (custom != null) entry.copy(customLabel = custom) else entry
+        }
+
+        // Keep the live in-memory notification filter synchronized
+        NotificationFilterEngine.rulesByPackage = settings.notificationRules
+        NotificationFilterEngine.snoozeMinutes = settings.notificationSnoozeMinutes
+        NotificationFilterEngine.focusModeActive = settings.focusModeEnabled
+        NotificationFilterEngine.silenceFocusApps = settings.silenceFocusAppsNotifications
+        NotificationFilterEngine.focusMutedPackages = decoratedApps
+            .asSequence()
+            .filter { it.componentKey in settings.focusBlockedAppKeys }
+            .map { it.packageName }
+            .toSet()
+        NotificationFilterEngine.labelsByPackage = decoratedApps.associate {
+            it.packageName to it.displayLabel
         }
 
         val byKey = decoratedApps.associateBy { it.componentKey }
@@ -144,6 +170,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             statusNotice = nav.statusNotice,
             isDefaultHome = nav.isDefaultHome,
             isLockServiceEnabled = nav.isLockServiceEnabled,
+            isNotificationAccessGranted = nav.isNotificationAccessGranted,
+            quietDigest = digest,
             wallpaperRevision = nav.wallpaperRevision,
         )
     }.stateIn(
@@ -173,6 +201,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         transient.value = transient.value.copy(
             isDefaultHome = SystemActions.isDefaultLauncher(getApplication()),
             isLockServiceEnabled = StillLockAccessibilityService.isEnabled(),
+            isNotificationAccessGranted = BuildConfig.HAS_NOTIFICATION_LISTENER &&
+                StillNotificationListenerService.isAccessGranted(getApplication()),
         )
     }
 
@@ -376,9 +406,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         StillLockAccessibilityService.openAccessibilitySettings(getApplication())
     }
 
-    fun setCustomWallpaperFromUri(uri: Uri) {
+    fun setCustomWallpaperFromUri(context: Context, uri: Uri) {
         viewModelScope.launch {
-            val saved = WallpaperStorage.saveFromUri(getApplication(), uri)
+            val saved = WallpaperStorage.saveFromUri(context, uri)
             saved.fold(
                 onSuccess = { path ->
                     settingsRepository.update { it.copy(customWallpaperPath = path) }
@@ -595,6 +625,57 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setFocusFavoritesOnlyLock(lock: Boolean) = updateSettings { it.copy(focusFavoritesOnlyLock = lock) }
     fun setMindfulPauseSeconds(seconds: Int) = updateSettings { it.copy(mindfulPauseSeconds = seconds) }
+
+    fun setNotificationRule(packageName: String, rule: NotificationRule) {
+        updateSettings { current ->
+            val updated = if (rule == NotificationRule.ALLOW) {
+                current.notificationRules - packageName
+            } else {
+                current.notificationRules + (packageName to rule)
+            }
+            current.copy(notificationRules = updated)
+        }
+    }
+
+    fun setNotificationSnoozeMinutes(minutes: Int) {
+        updateSettings { it.copy(notificationSnoozeMinutes = minutes.coerceIn(5, 480)) }
+    }
+
+    fun setSilenceFocusAppsNotifications(enabled: Boolean) {
+        updateSettings { it.copy(silenceFocusAppsNotifications = enabled) }
+    }
+
+    fun openNotificationAccessSettings() {
+        StillNotificationListenerService.openNotificationAccessSettings(getApplication())
+    }
+
+    fun openAppNotificationSettings(packageName: String) {
+        SystemActions.openAppNotificationSettings(getApplication(), packageName)
+    }
+
+    fun openSystemNotificationSettings() {
+        SystemActions.openSystemNotificationSettings(getApplication())
+    }
+
+    fun openDoNotDisturbSettings() {
+        SystemActions.openDoNotDisturbSettings(getApplication())
+    }
+
+    fun dismissDigestItem(key: String) {
+        NotificationFilterEngine.dismissDigestItem(key)
+    }
+
+    fun clearQuietDigest() {
+        NotificationFilterEngine.clearDigest()
+        showNotice("Quiet digest cleared.")
+    }
+
+    fun launchPackage(packageName: String) {
+        val entry = uiState.value.allApps.firstOrNull { it.packageName == packageName }
+        if (entry != null) {
+            requestAppLaunch(entry, bypassFocusBlock = true)
+        }
+    }
 
     fun exportBackupToUri(uri: Uri) {
         viewModelScope.launch {

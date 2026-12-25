@@ -83,9 +83,28 @@ enum class GestureAction(val label: String) {
     EXPAND_NOTIFICATIONS("Expand notifications"),
     LOCK_SCREEN("Lock screen"),
     TOGGLE_FOCUS_MODE("Toggle focus mode"),
-    OPEN_SETTINGS("Open still. settings"),
+    OPEN_SETTINGS("Open settings"),
     LAUNCH_APP("Launch an app"),
 }
+
+@Serializable
+enum class NotificationRule(val label: String) {
+    ALLOW("Allow"),
+    HIDE("Hide"),
+    SNOOZE("Snooze"),
+    BLOCK("Block"),
+}
+
+@Immutable
+data class CaughtNotification(
+    val key: String,
+    val packageName: String,
+    val appLabel: String,
+    val title: String,
+    val text: String,
+    val postedAtMillis: Long,
+    val rule: NotificationRule,
+)
 
 @Serializable
 enum class GestureSlot(val label: String) {
@@ -130,6 +149,9 @@ data class LauncherSettings(
     val focusBlockedAppKeys: Set<String> = emptySet(),
     val pausedAppKeys: Set<String> = emptySet(),
     val hiddenAppKeys: Set<String> = emptySet(),
+    val notificationRules: Map<String, NotificationRule> = emptyMap(),
+    val notificationSnoozeMinutes: Int = 60,
+    val silenceFocusAppsNotifications: Boolean = true,
     val customLabels: Map<String, String> = emptyMap(),
     val launchCounts: Map<String, Int> = emptyMap(),
 ) {
@@ -157,7 +179,7 @@ data class LauncherSettings(
 @Serializable
 data class StillBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
-    val appVersion: String = "1.0.1",
+    val appVersion: String = "1.0.2",
     val settings: LauncherSettings = LauncherSettings(),
 ) {
     companion object {

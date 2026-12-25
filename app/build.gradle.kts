@@ -12,8 +12,8 @@ android {
     applicationId = "com.still.launcher"
     minSdk = 26
     targetSdk = 36
-    versionCode = 2
-    versionName = "1.0.1"
+    versionCode = 3
+    versionName = "1.0.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -24,10 +24,12 @@ android {
       dimension = "lockMode"
       isDefault = true
       buildConfigField("boolean", "HAS_ACCESSIBILITY_LOCK", "false")
+      buildConfigField("boolean", "HAS_NOTIFICATION_LISTENER", "false")
     }
-    create("accessibility") {
+    create("full") {
       dimension = "lockMode"
       buildConfigField("boolean", "HAS_ACCESSIBILITY_LOCK", "true")
+      buildConfigField("boolean", "HAS_NOTIFICATION_LISTENER", "true")
     }
   }
 

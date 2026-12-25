@@ -10,10 +10,10 @@ A quiet Android launcher built in Kotlin and Jetpack Compose. Obsidian ground, t
 
 ## Download
 
-Get the signed `v1.0.1` APK (`2.1 MB`, R8-minified) from [Releases](https://github.com/ziankyle-mi/still-launcher/releases/latest).
+Get the signed `v1.0.2` APK (`2.1 MB`, R8-minified) from [Releases](https://github.com/ziankyle-mi/still-launcher/releases/latest).
 
-- `still-launcher-v1.0.1.apk` is the default build. It leaves out `AccessibilityService` so Play Protect does not hard-block sideloading, and double-tap dims the screen into Quiet Standby (OLED black until Android auto-locks).
-- `still-launcher-v1.0.1-instant-lock.apk` is optional if you want instant hardware lock via Accessibility (usually installed over ADB).
+- `still-launcher-v1.0.2.apk` is the default Play-Protect-clean build. It uses Quiet Standby (OLED blackout until Android auto-locks) for double-tap and opens native Android per-app notification settings in one tap.
+- `still-launcher-v1.0.2-full.apk` adds live Notification Listener (per-app Block, Hide into Quiet Digest, and Snooze) plus Accessibility instant lock. Because Play Protect Enhanced Fraud Protection blocks browser-sideloaded APKs with Notification Listener or Accessibility, install this one over ADB or with Play Protect scan briefly paused.
 
 ## What it does
 
@@ -22,6 +22,7 @@ Get the signed `v1.0.1` APK (`2.1 MB`, R8-minified) from [Releases](https://gith
 - Offline search with prefix and fuzzy matching, launch-count tie-breaking, and optional auto-launch on a single match.
 - Long-press any app to pin, rename, hide, mute during Focus mode, or add a 3s or 5s mindful pause before opening.
 - Hidden apps stay out of Home, Drawer, and Search, while remaining launchable privately inside Settings under Focus.
+- Notifications page for managing per-app alerts, Do Not Disturb, and (in the `full` APK) live Block, Hide into Quiet Digest, and 15m / 1h / 2h Snooze rules.
 - Three Graphics and Motion presets (`Performance`, `Default`, `Best`) so it stays fast on older phones or runs with full damped motion and drag parallax on newer ones.
 - Configurable gestures, Obsidian or Warm Paper surfaces, monochrome outline / monochrome system / text-only icons, and local JSON backup and restore.
 
