@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,29 +16,29 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
@@ -44,6 +46,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -252,42 +255,14 @@ fun LauncherRoot(
                 }
             }
 
-            // Quiet inline status notice with polite TalkBack liveRegion
-            AnimatedVisibility(
-                visible = uiState.statusNotice != null,
-                enter = fadeIn(tween(motion.microMs, easing = StillEaseOut)) +
-                    slideInVertically(tween(motion.transitionMs, easing = StillEaseOut)) { it / 2 },
-                exit = fadeOut(tween(motion.microMs, easing = StillEaseOut)) +
-                    slideOutVertically(tween(motion.microMs, easing = StillEaseOut)) { it / 2 },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 52.dp, start = 24.dp, end = 24.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            ) {
-                val message = uiState.statusNotice.orEmpty()
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surface)
-                        .border(1.dp, colors.hairline, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(RoundedCornerShape(1.5.dp))
-                            .background(colors.accent),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = message,
-                        style = StillTheme.typography.caption,
-                        color = colors.ink,
-                    )
-                }
-            }
+            // 01 · Hairline Rule status notice (zero pill/card, draining Sage stroke, polite TalkBack liveRegion)
+            HairlineStatusNotice(
+                message = uiState.statusNotice,
+                noticeId = uiState.statusNoticeId,
+                useWallpaperScrim = !settings.customWallpaperPath.isNullOrBlank() &&
+                    uiState.destination == LauncherDestination.HOME,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
 
             // Long-press Home quick customize sheet (clock format, show/remove elements, add/remove apps & folders)
             if (uiState.showHomeCustomizeSheet) {
@@ -379,6 +354,98 @@ fun LauncherRoot(
             ) {
                 QuietStandbyVeil(onWake = viewModel::dismissSleepVeil)
             }
+        }
+    }
+}
+
+@Composable
+private fun HairlineStatusNotice(
+    message: String?,
+    noticeId: Long,
+    useWallpaperScrim: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    val motion = StillTheme.motion
+    var displayedMessage by remember { mutableStateOf("") }
+    if (!message.isNullOrBlank()) {
+        displayedMessage = message
+    }
+
+    val drainProgress = remember(noticeId) { Animatable(1f) }
+    LaunchedEffect(noticeId, message, motion.transitionMs) {
+        if (!message.isNullOrBlank()) {
+            drainProgress.snapTo(1f)
+            if (motion.transitionMs > 0) {
+                drainProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = LauncherViewModel.STATUS_NOTICE_DURATION_MS.toInt(),
+                        easing = LinearEasing,
+                    ),
+                )
+            }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = !message.isNullOrBlank(),
+        enter = fadeIn(tween(motion.microMs, easing = StillEaseOut)) +
+            slideInVertically(tween(motion.transitionMs, easing = StillEaseOut)) { it / 3 },
+        exit = fadeOut(tween(motion.microMs, easing = StillEaseOut)) +
+            slideOutVertically(tween(motion.microMs, easing = StillEaseOut)) { it / 3 },
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (useWallpaperScrim) {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                colors.background.copy(alpha = 0.72f),
+                            ),
+                        ),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(start = 28.dp, end = 28.dp, top = 12.dp, bottom = 18.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Full-width 1dp hairline rule with draining 1.5dp Sage accent stroke
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.5.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(colors.hairline),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(drainProgress.value.coerceIn(0f, 1f))
+                        .height(1.5.dp)
+                        .background(colors.accent),
+                )
+            }
+
+            Text(
+                text = displayedMessage,
+                style = typography.caption,
+                color = colors.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 10.dp),
+            )
         }
     }
 }

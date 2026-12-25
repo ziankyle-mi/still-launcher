@@ -87,6 +87,7 @@ data class LauncherUiState(
     val showHomeCustomizeSheet: Boolean = false,
     val isSleepVeilActive: Boolean = false,
     val statusNotice: String? = null,
+    val statusNoticeId: Long = 0L,
     val isDefaultHome: Boolean = false,
     val isLockServiceEnabled: Boolean = false,
     val isNotificationAccessGranted: Boolean = false,
@@ -112,6 +113,7 @@ private data class TransientState(
     val showHomeCustomizeSheet: Boolean = false,
     val isSleepVeilActive: Boolean = false,
     val statusNotice: String? = null,
+    val statusNoticeId: Long = 0L,
     val isDefaultHome: Boolean = false,
     val isLockServiceEnabled: Boolean = false,
     val isNotificationAccessGranted: Boolean = false,
@@ -209,6 +211,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             showHomeCustomizeSheet = nav.showHomeCustomizeSheet,
             isSleepVeilActive = nav.isSleepVeilActive,
             statusNotice = nav.statusNotice,
+            statusNoticeId = nav.statusNoticeId,
             isDefaultHome = nav.isDefaultHome,
             isLockServiceEnabled = nav.isLockServiceEnabled,
             isNotificationAccessGranted = nav.isNotificationAccessGranted,
@@ -759,6 +762,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     companion object {
         const val MAX_HOME_SLOTS = 10
+        const val STATUS_NOTICE_DURATION_MS = 2_200L
     }
 
     fun toggleHiddenApp(entry: AppEntry) {
@@ -1021,10 +1025,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun showNotice(message: String) {
         noticeJob?.cancel()
-        transient.value = transient.value.copy(statusNotice = message)
+        val nextId = transient.value.statusNoticeId + 1L
+        transient.value = transient.value.copy(
+            statusNotice = message,
+            statusNoticeId = nextId,
+        )
         noticeJob = viewModelScope.launch {
-            delay(2_200)
-            if (transient.value.statusNotice == message) {
+            delay(STATUS_NOTICE_DURATION_MS)
+            if (transient.value.statusNoticeId == nextId) {
                 transient.value = transient.value.copy(statusNotice = null)
             }
         }
