@@ -38,4 +38,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshEnvironment()
     }
+
+    override fun onPause() {
+        super.onPause()
+        viewModel.dismissSleepVeil()
+    }
 }

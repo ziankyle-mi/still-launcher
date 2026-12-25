@@ -13,6 +13,9 @@ build/
 /captures
 *.apk
 *.idsig
+*.jks
+*.keystore
+keystore.properties
 .externalNativeBuild
 .cxx
 local.properties

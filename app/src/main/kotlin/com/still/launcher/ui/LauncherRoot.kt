@@ -15,6 +15,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -34,13 +37,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.still.launcher.data.ThemePolarity
 import com.still.launcher.ui.components.AppActionSheet
@@ -80,7 +87,8 @@ fun LauncherRoot(
         uiState.activeActionApp != null ||
         uiState.renamingApp != null ||
         uiState.mindfulPauseApp != null ||
-        uiState.showLockPermissionPrompt
+        uiState.showLockPermissionPrompt ||
+        uiState.isSleepVeilActive
 
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
 
@@ -300,6 +308,53 @@ fun LauncherRoot(
                     onDismiss = viewModel::dismissLockPermissionPrompt,
                 )
             }
+
+            // Quiet Standby OLED blackout overlay (zero-permission double-tap sleep)
+            AnimatedVisibility(
+                visible = uiState.isSleepVeilActive,
+                enter = fadeIn(tween(motion.transitionMs.coerceAtMost(180), easing = StillEaseOut)),
+                exit = fadeOut(tween(motion.microMs.coerceAtMost(120), easing = StillEaseOut)),
+            ) {
+                QuietStandbyVeil(onWake = viewModel::dismissSleepVeil)
+            }
         }
     }
+}
+
+@Composable
+private fun QuietStandbyVeil(onWake: () -> Unit) {
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        DisposableEffect(view) {
+            val window = (view.context as? Activity)?.window
+            val previousBrightness = window?.attributes?.screenBrightness ?: -1f
+            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+            if (window != null) {
+                window.attributes = window.attributes.apply { screenBrightness = 0.01f }
+                controller?.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller?.hide(WindowInsetsCompat.Type.systemBars())
+            }
+            onDispose {
+                if (window != null) {
+                    window.attributes = window.attributes.apply {
+                        screenBrightness = previousBrightness
+                    }
+                    controller?.show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .semantics { contentDescription = "Quiet standby active. Tap to wake." }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onWake,
+            ),
+    )
 }

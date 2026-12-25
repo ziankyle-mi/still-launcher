@@ -47,6 +47,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.still.launcher.BuildConfig
 import com.still.launcher.data.AccentPreset
 import com.still.launcher.data.AppEntry
 import com.still.launcher.data.FontScalePreset
@@ -389,18 +390,28 @@ private fun GesturesSettingsPage(
 
     val usesLockScreen = GestureSlot.entries.any { settings.actionFor(it) == GestureAction.LOCK_SCREEN }
     if (usesLockScreen) {
-        ActionButtonRow(
-            title = "Screen-lock service",
-            subtitle = if (uiState.isLockServiceEnabled) {
-                "Enabled. Double-tap locks screen with biometric unlock intact."
-            } else {
-                "Enable still. in Accessibility settings for double-tap lock."
-            },
-            actionLabel = if (uiState.isLockServiceEnabled) "active" else "enable",
-            onClick = viewModel::openAccessibilitySettings,
-        )
-        HairlineDivider()
-        Spacer(modifier = Modifier.height(6.dp))
+        if (BuildConfig.HAS_ACCESSIBILITY_LOCK) {
+            ActionButtonRow(
+                title = "Screen-lock service",
+                subtitle = if (uiState.isLockServiceEnabled) {
+                    "Enabled. Double-tap locks screen with biometric unlock intact."
+                } else {
+                    "Enable still. in Accessibility settings for double-tap lock."
+                },
+                actionLabel = if (uiState.isLockServiceEnabled) "active" else "enable",
+                onClick = viewModel::openAccessibilitySettings,
+            )
+            HairlineDivider()
+            Spacer(modifier = Modifier.height(6.dp))
+        } else {
+            Text(
+                text = "Double-tap enters Quiet Standby (OLED black until Android auto-locks), requiring zero special permissions.",
+                style = typography.caption,
+                color = colors.inkMuted,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            HairlineDivider()
+        }
     }
 
     GestureSlot.entries.forEach { slot ->
@@ -797,7 +808,7 @@ private fun AboutSettingsPage(
     )
     Spacer(modifier = Modifier.height(4.dp))
     Text(
-        text = "Version 1.0.0  ·  Quiet Geometry",
+        text = "Version ${BuildConfig.VERSION_NAME}  ·  Quiet Geometry",
         style = typography.sectionLabel,
         color = colors.inkMuted,
     )
@@ -821,11 +832,16 @@ private fun AboutSettingsPage(
     Spacer(modifier = Modifier.height(20.dp))
     SectionHeader("PRIVACY & PERMISSIONS")
     Spacer(modifier = Modifier.height(8.dp))
+    val permissionsSummary = buildString {
+        append("• QUERY_ALL_PACKAGES — used strictly on-device to list and launch installed apps.\n")
+        append("• EXPAND_STATUS_BAR — used only when swipe-down is bound to notifications.\n")
+        if (BuildConfig.HAS_ACCESSIBILITY_LOCK) {
+            append("• Accessibility (optional) — used solely for double-tap screen lock with zero content reading.\n")
+        }
+        append("• INTERNET — intentionally omitted. No data ever leaves your phone.")
+    }
     Text(
-        text = "• QUERY_ALL_PACKAGES — used strictly on-device to list and launch installed apps.\n" +
-            "• EXPAND_STATUS_BAR — used only when swipe-down is bound to notifications.\n" +
-            "• Accessibility (optional) — used solely for double-tap screen lock with zero content reading.\n" +
-            "• INTERNET — intentionally omitted. No data ever leaves your phone.",
+        text = permissionsSummary,
         style = typography.caption,
         color = colors.inkMuted,
     )

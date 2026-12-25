@@ -12,16 +12,42 @@ android {
     applicationId = "com.still.launcher"
     minSdk = 26
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0.0"
+    versionCode = 2
+    versionName = "1.0.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  flavorDimensions += "lockMode"
+  productFlavors {
+    create("standard") {
+      dimension = "lockMode"
+      isDefault = true
+      buildConfigField("boolean", "HAS_ACCESSIBILITY_LOCK", "false")
+    }
+    create("accessibility") {
+      dimension = "lockMode"
+      buildConfigField("boolean", "HAS_ACCESSIBILITY_LOCK", "true")
+    }
+  }
+
+  signingConfigs {
+    val keystorePath = System.getenv("STILL_KEYSTORE_PATH")
+    if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
+      create("release") {
+        storeFile = file(keystorePath)
+        storePassword = System.getenv("STILL_KEYSTORE_PASS")
+        keyAlias = System.getenv("STILL_KEY_ALIAS")
+        keyPassword = System.getenv("STILL_KEY_PASS")
+      }
+    }
   }
 
   buildTypes {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
+      signingConfig = signingConfigs.findByName("release")
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),
         "proguard-rules.pro",
@@ -37,7 +63,7 @@ android {
   buildFeatures {
     compose = true
     aidl = false
-    buildConfig = false
+    buildConfig = true
     shaders = false
   }
 

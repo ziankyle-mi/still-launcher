@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.still.launcher.BuildConfig
 import com.still.launcher.data.AccentPreset
 import com.still.launcher.data.AppEntry
 import com.still.launcher.data.AppRepository
@@ -66,6 +67,7 @@ data class LauncherUiState(
     val renamingApp: AppEntry? = null,
     val mindfulPauseApp: AppEntry? = null,
     val showLockPermissionPrompt: Boolean = false,
+    val isSleepVeilActive: Boolean = false,
     val statusNotice: String? = null,
     val isDefaultHome: Boolean = false,
     val isLockServiceEnabled: Boolean = false,
@@ -80,6 +82,7 @@ private data class TransientState(
     val renamingApp: AppEntry? = null,
     val mindfulPauseApp: AppEntry? = null,
     val showLockPermissionPrompt: Boolean = false,
+    val isSleepVeilActive: Boolean = false,
     val statusNotice: String? = null,
     val isDefaultHome: Boolean = false,
     val isLockServiceEnabled: Boolean = false,
@@ -137,6 +140,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             renamingApp = nav.renamingApp?.let { byKey[it.componentKey] ?: it },
             mindfulPauseApp = nav.mindfulPauseApp?.let { byKey[it.componentKey] ?: it },
             showLockPermissionPrompt = nav.showLockPermissionPrompt,
+            isSleepVeilActive = nav.isSleepVeilActive,
             statusNotice = nav.statusNotice,
             isDefaultHome = nav.isDefaultHome,
             isLockServiceEnabled = nav.isLockServiceEnabled,
@@ -198,6 +202,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun onBackPressed(): Boolean {
         val current = transient.value
         return when {
+            current.isSleepVeilActive -> {
+                transient.value = current.copy(isSleepVeilActive = false)
+                true
+            }
             current.showLockPermissionPrompt -> {
                 transient.value = current.copy(showLockPermissionPrompt = false)
                 true
@@ -239,6 +247,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             renamingApp = null,
             mindfulPauseApp = null,
             showLockPermissionPrompt = false,
+            isSleepVeilActive = false,
         )
     }
 
@@ -343,8 +352,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun requestLockScreen() {
-        if (!StillLockAccessibilityService.lockScreenNow()) {
-            transient.value = transient.value.copy(showLockPermissionPrompt = true)
+        if (BuildConfig.HAS_ACCESSIBILITY_LOCK) {
+            if (!StillLockAccessibilityService.lockScreenNow()) {
+                transient.value = transient.value.copy(showLockPermissionPrompt = true)
+            }
+        } else {
+            transient.value = transient.value.copy(isSleepVeilActive = true)
+        }
+    }
+
+    fun dismissSleepVeil() {
+        if (transient.value.isSleepVeilActive) {
+            transient.value = transient.value.copy(isSleepVeilActive = false)
         }
     }
 

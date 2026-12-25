@@ -157,7 +157,7 @@ data class LauncherSettings(
 @Serializable
 data class StillBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
-    val appVersion: String = "1.0.0",
+    val appVersion: String = "1.0.1",
     val settings: LauncherSettings = LauncherSettings(),
 ) {
     companion object {

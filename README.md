@@ -4,7 +4,10 @@ A quiet Android launcher built in Kotlin and Jetpack Compose. Obsidian backgroun
 
 ## Download
 
-Grab the signed release APK (`2.1 MB`, R8-minified) from [Releases](https://github.com/ziankyle-mi/still-launcher/releases/tag/v1.0.0).
+Grab `still-launcher-v1.0.1.apk` (`2.1 MB`, R8-minified, release-signed) from [Releases](https://github.com/ziankyle-mi/still-launcher/releases/latest).
+
+- **`still-launcher-v1.0.1.apk` (recommended):** No AccessibilityService declared, so it avoids Google Play Protect's Enhanced Fraud Protection sideload block. Double-tap uses Quiet Standby (OLED blackout until Android auto-locks).
+- **`still-launcher-v1.0.1-instant-lock.apk` (optional):** Same app with the optional AccessibilityService for instant hardware lock, intended for ADB or power-user installs.
 
 ## What it does
 
@@ -20,15 +23,14 @@ Grab the signed release APK (`2.1 MB`, R8-minified) from [Releases](https://gith
 
 - `QUERY_ALL_PACKAGES` to list and launch installed apps on-device.
 - `EXPAND_STATUS_BAR` if you bind swipe-down to the notification shade.
-- Optional Accessibility lock service (`canRetrieveWindowContent="false"`, zero event listeners) only if you enable double-tap to lock screen.
-- No `INTERNET` permission and no storage permissions. Custom wallpapers go through Android Photo Picker and stay in private app storage.
+- No `INTERNET`, no storage permissions, and no AccessibilityService in the standard release. Custom wallpapers go through Android Photo Picker and stay in private app storage.
 
 ## Build locally
 
 ```bash
-./gradlew testDebugUnitTest
-./gradlew assembleDebug lintDebug
-./gradlew assembleRelease
+./gradlew testStandardDebugUnitTest
+./gradlew assembleStandardDebug lintStandardDebug
+./gradlew assembleStandardRelease
 ```
 
 Run on a connected device or emulator:
