@@ -17,9 +17,11 @@ class BackupManagerTest {
             customWallpaperPath = "/data/user/0/com.still.launcher/files/still_custom_wallpaper.jpg",
             wallpaperDimAlpha = 0.75f,
             use24HourClock = true,
+            clockFormat = ClockFormat.ANALOG,
             showHomeIcons = false,
             favoriteKeys = listOf("com.a/Main/0", "com.b/Main/0"),
             hasSeededFavorites = true,
+            hasCompletedOnboarding = true,
             doubleTapAction = GestureAction.LOCK_SCREEN,
             focusModeEnabled = true,
             focusFavoritesOnlyLock = true,
@@ -27,6 +29,9 @@ class BackupManagerTest {
             focusBlockedAppKeys = setOf("com.distraction/Main/0"),
             pausedAppKeys = setOf("com.social/Main/0"),
             hiddenAppKeys = setOf("com.noise/Main/0"),
+            notificationRules = mapOf("com.social" to NotificationRule.SNOOZE),
+            notificationSnoozeMinutes = 120,
+            silenceFocusAppsNotifications = false,
             customLabels = mapOf("com.a/Main/0" to "Dial"),
             swipeLeftAction = GestureAction.LAUNCH_APP,
             gestureAppTargets = mapOf(GestureSlot.SWIPE_LEFT.name to "com.cam/Main/0"),
@@ -80,5 +85,16 @@ class BackupManagerTest {
     fun importRejectsUnsupportedFutureSchemaVersion() {
         val futureJson = """{"schemaVersion": 99, "appVersion": "9.0.0", "settings": {}}"""
         assertTrue(BackupManager.importFromJson(futureJson).isFailure)
+    }
+
+    @Test
+    fun onboardingFlagDefaultsFalseAndRoundTripsCleanly() {
+        val fresh = LauncherSettings()
+        assertEquals(false, fresh.hasCompletedOnboarding)
+
+        val completed = fresh.copy(hasCompletedOnboarding = true, clockFormat = ClockFormat.INLINE)
+        val restored = BackupManager.importFromJson(BackupManager.exportToJson(completed)).getOrThrow()
+        assertTrue(restored.hasCompletedOnboarding)
+        assertEquals(ClockFormat.INLINE, restored.clockFormat)
     }
 }

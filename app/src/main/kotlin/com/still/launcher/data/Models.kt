@@ -60,6 +60,13 @@ enum class FontScalePreset(val label: String) {
 }
 
 @Serializable
+enum class ClockFormat(val label: String) {
+    STACKED("Stacked"),
+    INLINE("Inline"),
+    ANALOG("Analog"),
+}
+
+@Serializable
 enum class GraphicsQuality(val label: String, val summary: String) {
     PERFORMANCE(
         label = "Performance",
@@ -127,12 +134,14 @@ data class LauncherSettings(
     val customWallpaperPath: String? = null,
     val wallpaperDimAlpha: Float = 0.60f,
     val use24HourClock: Boolean = false,
+    val clockFormat: ClockFormat = ClockFormat.STACKED,
     val showClock: Boolean = true,
     val showDate: Boolean = true,
     val showBattery: Boolean = true,
     val showHomeIcons: Boolean = true,
     val favoriteKeys: List<String> = emptyList(),
     val hasSeededFavorites: Boolean = false,
+    val hasCompletedOnboarding: Boolean = false,
     val showDrawerIcons: Boolean = true,
     val showAlphabetIndex: Boolean = true,
     val autoOpenKeyboardOnDrawer: Boolean = false,
@@ -179,7 +188,7 @@ data class LauncherSettings(
 @Serializable
 data class StillBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
-    val appVersion: String = "1.0.2",
+    val appVersion: String = "1.0.3",
     val settings: LauncherSettings = LauncherSettings(),
 ) {
     companion object {

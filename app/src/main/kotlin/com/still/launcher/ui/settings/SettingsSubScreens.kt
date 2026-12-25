@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.still.launcher.BuildConfig
 import com.still.launcher.data.AccentPreset
 import com.still.launcher.data.AppEntry
+import com.still.launcher.data.ClockFormat
 import com.still.launcher.data.FontScalePreset
 import com.still.launcher.data.GestureAction
 import com.still.launcher.data.GestureSlot
@@ -271,6 +273,15 @@ private fun HomeSettingsPage(
     val colors = StillTheme.colors
     val typography = StillTheme.typography
 
+    SectionHeader("CLOCK FORMAT")
+    ChoiceRow(
+        options = ClockFormat.entries,
+        selected = settings.clockFormat,
+        label = { it.label },
+        onSelect = viewModel::setClockFormat,
+    )
+
+    Spacer(modifier = Modifier.height(22.dp))
     SectionHeader("ELEMENTS")
     ToggleSettingRow(
         title = "Show clock",
@@ -1110,6 +1121,13 @@ private fun AboutSettingsPage(
         onClick = viewModel::openDefaultHomeSettings,
     )
     HairlineDivider()
+    ActionButtonRow(
+        title = "Run setup guide",
+        subtitle = "Revisit defaults, favorites, appearance, and gestures",
+        actionLabel = "open",
+        onClick = viewModel::replayOnboarding,
+    )
+    HairlineDivider()
 
     Spacer(modifier = Modifier.height(20.dp))
     SectionHeader("PRIVACY & PERMISSIONS")
@@ -1206,19 +1224,8 @@ private fun <T> ChoiceRow(
             val isSelected = option == selected
             Box(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clickable { onSelect(option) }
-                    .drawBehind {
-                        if (isSelected) {
-                            val stroke = 1.5.dp.toPx()
-                            drawLine(
-                                color = accent,
-                                start = Offset(0f, size.height - stroke - 4.dp.toPx()),
-                                end = Offset(size.width, size.height - stroke - 4.dp.toPx()),
-                                strokeWidth = stroke,
-                            )
-                        }
-                    }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -1228,6 +1235,18 @@ private fun <T> ChoiceRow(
                         fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                     ),
                     color = if (isSelected) colors.accent else colors.inkMuted,
+                    modifier = Modifier.drawBehind {
+                        if (isSelected) {
+                            val stroke = 1.5.dp.toPx()
+                            val y = size.height + 4.dp.toPx()
+                            drawLine(
+                                color = accent,
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = stroke,
+                            )
+                        }
+                    },
                 )
             }
         }

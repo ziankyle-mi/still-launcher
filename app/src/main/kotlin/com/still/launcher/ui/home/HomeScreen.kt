@@ -8,6 +8,7 @@ import android.os.BatteryManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -43,7 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,6 +62,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.still.launcher.data.AppEntry
+import com.still.launcher.data.ClockFormat
 import com.still.launcher.data.GestureSlot
 import com.still.launcher.data.LauncherSettings
 import com.still.launcher.data.WallpaperStorage
@@ -67,7 +73,10 @@ import com.still.launcher.ui.theme.StillTheme
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 private data class BatterySnapshot(
@@ -124,7 +133,7 @@ fun HomeScreen(
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
     onGesture: (GestureSlot) -> Unit,
-    onOpenSettings: () -> Unit,
+    onCustomizeHome: () -> Unit,
     onOpenClock: () -> Unit,
     onOpenCalendar: () -> Unit,
     modifier: Modifier = Modifier,
@@ -174,7 +183,7 @@ fun HomeScreen(
                     onDoubleTap = { onGesture(GestureSlot.DOUBLE_TAP) },
                     onLongPress = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onOpenSettings()
+                        onCustomizeHome()
                     },
                 )
             }
@@ -269,6 +278,7 @@ fun HomeScreen(
                         ClockDateHeader(
                             now = now,
                             battery = battery,
+                            clockFormat = settings.clockFormat,
                             use24Hour = settings.use24HourClock,
                             showClock = settings.showClock,
                             showDate = settings.showDate,
@@ -301,6 +311,7 @@ fun HomeScreen(
                     ClockDateHeader(
                         now = now,
                         battery = battery,
+                        clockFormat = settings.clockFormat,
                         use24Hour = settings.use24HourClock,
                         showClock = settings.showClock,
                         showDate = settings.showDate,
@@ -327,7 +338,7 @@ fun HomeScreen(
                     }
                 } else {
                     Text(
-                        text = "Swipe up for apps, or long-press for settings.",
+                        text = "Swipe up for apps, or hold Home to customize.",
                         style = typography.caption,
                         color = colors.inkMuted,
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -395,6 +406,7 @@ private fun HomeFavoritesList(
 private fun ClockDateHeader(
     now: LocalDateTime,
     battery: BatterySnapshot,
+    clockFormat: ClockFormat,
     use24Hour: Boolean,
     showClock: Boolean,
     showDate: Boolean,
@@ -436,97 +448,299 @@ private fun ClockDateHeader(
     val monthDay = remember(now.month, now.dayOfMonth) {
         now.format(DateTimeFormatter.ofPattern("MMM  dd", Locale.US)).uppercase(Locale.US)
     }
+    val compactMonthDay = remember(now.month, now.dayOfMonth) {
+        now.format(DateTimeFormatter.ofPattern("MMM dd", Locale.US)).uppercase(Locale.US)
+    }
     val showRightColumn = showDate || (showBattery && battery.percent >= 0)
+    val batteryText = if (battery.isCharging) "${battery.percent}% +" else "${battery.percent}%"
 
-    Row(
-        modifier = Modifier.height(IntrinsicSize.Min),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (showClock) {
-            Column(
-                modifier = Modifier
-                    .semantics { contentDescription = "Clock $hourText:$minuteText" }
-                    .clickable(role = Role.Button, onClick = onOpenClock)
-                    .padding(end = 18.dp),
-                verticalArrangement = Arrangement.spacedBy((-8).dp),
-            ) {
-                Text(
-                    text = hourText,
-                    style = cappedClockStyle,
-                    color = colors.ink,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Text(
-                    text = minuteText,
-                    style = cappedClockStyle,
-                    color = colors.ink,
-                    maxLines = 1,
-                    softWrap = false,
-                )
+    when (clockFormat) {
+        ClockFormat.INLINE -> {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (showClock) {
+                    val inlineClockStyle = remember(cappedClockStyle) {
+                        cappedClockStyle.copy(
+                            fontSize = (cappedClockStyle.fontSize.value * 0.72f).sp,
+                            lineHeight = (cappedClockStyle.fontSize.value * 0.78f).sp,
+                        )
+                    }
+                    Text(
+                        text = "$hourText:$minuteText",
+                        style = inlineClockStyle,
+                        color = colors.ink,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .semantics { contentDescription = "Clock $hourText:$minuteText" }
+                            .clickable(role = Role.Button, onClick = onOpenClock),
+                    )
+                }
+
+                if (showRightColumn) {
+                    Row(
+                        modifier = Modifier
+                            .semantics {
+                                val batteryDesc = if (showBattery && battery.percent >= 0) ", battery ${battery.percent} percent" else ""
+                                contentDescription = "$dayOfWeek $compactMonthDay$batteryDesc"
+                            }
+                            .clickable(role = Role.Button, onClick = onOpenCalendar)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showDate) {
+                            Text(
+                                text = "$dayOfWeek, $compactMonthDay",
+                                style = typography.dateLabel,
+                                color = colors.ink.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        if (showDate && showBattery && battery.percent >= 0) {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(colors.accent),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                        }
+                        if (showBattery && battery.percent >= 0) {
+                            Text(
+                                text = batteryText,
+                                style = typography.sectionLabel,
+                                color = if (battery.isCharging) colors.accent else colors.inkMuted,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        if (showClock && showRightColumn) {
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 14.dp)
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(colors.hairline),
-            )
-            Spacer(modifier = Modifier.width(18.dp))
+        ClockFormat.ANALOG -> {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (showClock) {
+                    MinimalAnalogClock(
+                        hour = now.hour,
+                        minute = now.minute,
+                        modifier = Modifier
+                            .semantics { contentDescription = "Analog clock $hourText:$minuteText" }
+                            .clickable(role = Role.Button, onClick = onOpenClock)
+                            .padding(end = 20.dp),
+                    )
+                }
+
+                if (showRightColumn) {
+                    DateBatteryColumn(
+                        dayOfWeek = dayOfWeek,
+                        monthDay = monthDay,
+                        battery = battery,
+                        batteryText = batteryText,
+                        showDate = showDate,
+                        showBattery = showBattery,
+                        onOpenCalendar = onOpenCalendar,
+                    )
+                }
+            }
         }
 
-        if (showRightColumn) {
-            Column(
-                modifier = Modifier
-                    .semantics {
-                        val batteryDesc = if (showBattery && battery.percent >= 0) ", battery ${battery.percent} percent" else ""
-                        contentDescription = "$dayOfWeek $monthDay$batteryDesc"
-                    }
-                    .clickable(role = Role.Button, onClick = onOpenCalendar)
-                    .padding(vertical = 8.dp),
-                verticalArrangement = Arrangement.Center,
+        ClockFormat.STACKED -> {
+            Row(
+                modifier = Modifier.height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (showDate) {
-                    Text(
-                        text = dayOfWeek,
-                        style = typography.dateLabel,
-                        color = colors.ink.copy(alpha = 0.85f),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = monthDay,
-                        style = typography.dateLabel,
-                        color = colors.ink.copy(alpha = 0.85f),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+                if (showClock) {
+                    Column(
+                        modifier = Modifier
+                            .semantics { contentDescription = "Clock $hourText:$minuteText" }
+                            .clickable(role = Role.Button, onClick = onOpenClock)
+                            .padding(end = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy((-8).dp),
+                    ) {
+                        Text(
+                            text = hourText,
+                            style = cappedClockStyle,
+                            color = colors.ink,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Text(
+                            text = minuteText,
+                            style = cappedClockStyle,
+                            color = colors.ink,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+
+                if (showClock && showRightColumn) {
                     Box(
                         modifier = Modifier
-                            .width(22.dp)
-                            .height(2.5.dp)
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(colors.accent),
+                            .padding(vertical = 14.dp)
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(colors.hairline),
                     )
+                    Spacer(modifier = Modifier.width(18.dp))
                 }
 
-                if (showBattery && battery.percent >= 0) {
-                    if (showDate) Spacer(modifier = Modifier.height(10.dp))
-                    val batteryText = if (battery.isCharging) "${battery.percent}% +" else "${battery.percent}%"
-                    Text(
-                        text = batteryText,
-                        style = typography.sectionLabel,
-                        color = if (battery.isCharging) colors.accent else colors.inkMuted,
-                        maxLines = 1,
-                        softWrap = false,
+                if (showRightColumn) {
+                    DateBatteryColumn(
+                        dayOfWeek = dayOfWeek,
+                        monthDay = monthDay,
+                        battery = battery,
+                        batteryText = batteryText,
+                        showDate = showDate,
+                        showBattery = showBattery,
+                        onOpenCalendar = onOpenCalendar,
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DateBatteryColumn(
+    dayOfWeek: String,
+    monthDay: String,
+    battery: BatterySnapshot,
+    batteryText: String,
+    showDate: Boolean,
+    showBattery: Boolean,
+    onOpenCalendar: () -> Unit,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+
+    Column(
+        modifier = Modifier
+            .semantics {
+                val batteryDesc = if (showBattery && battery.percent >= 0) ", battery ${battery.percent} percent" else ""
+                contentDescription = "$dayOfWeek $monthDay$batteryDesc"
+            }
+            .clickable(role = Role.Button, onClick = onOpenCalendar)
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (showDate) {
+            Text(
+                text = dayOfWeek,
+                style = typography.dateLabel,
+                color = colors.ink.copy(alpha = 0.85f),
+                maxLines = 1,
+                softWrap = false,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = monthDay,
+                style = typography.dateLabel,
+                color = colors.ink.copy(alpha = 0.85f),
+                maxLines = 1,
+                softWrap = false,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .width(22.dp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(colors.accent),
+            )
+        }
+
+        if (showBattery && battery.percent >= 0) {
+            if (showDate) Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = batteryText,
+                style = typography.sectionLabel,
+                color = if (battery.isCharging) colors.accent else colors.inkMuted,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MinimalAnalogClock(
+    hour: Int,
+    minute: Int,
+    modifier: Modifier = Modifier,
+) {
+    val colors = StillTheme.colors
+    Canvas(modifier = modifier.size(92.dp)) {
+        val radius = size.minDimension / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+
+        // Outer 1dp hairline ring
+        drawCircle(
+            color = colors.hairline,
+            radius = radius - 1.dp.toPx(),
+            center = center,
+            style = Stroke(width = 1.dp.toPx()),
+        )
+
+        // 12 precision radial tick marks (4 cardinal, 8 subtle minor)
+        val outerTick = radius - 4.dp.toPx()
+        for (i in 0 until 12) {
+            val angleRad = (i * 30.0 - 90.0) * PI / 180.0
+            val isCardinal = i % 3 == 0
+            val innerTick = radius - (if (isCardinal) 11.dp.toPx() else 7.5.dp.toPx())
+            val start = Offset(
+                center.x + (cos(angleRad) * innerTick).toFloat(),
+                center.y + (sin(angleRad) * innerTick).toFloat(),
+            )
+            val end = Offset(
+                center.x + (cos(angleRad) * outerTick).toFloat(),
+                center.y + (sin(angleRad) * outerTick).toFloat(),
+            )
+            drawLine(
+                color = if (isCardinal) colors.inkMuted else colors.hairline,
+                start = start,
+                end = end,
+                strokeWidth = if (isCardinal) 1.25.dp.toPx() else 1.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
+
+        // Hour hand
+        val hourAngle = (((hour % 12) + minute / 60.0) * 30.0 - 90.0) * PI / 180.0
+        val hourLen = radius * 0.50f
+        drawLine(
+            color = colors.ink,
+            start = center,
+            end = Offset(
+                center.x + (cos(hourAngle) * hourLen).toFloat(),
+                center.y + (sin(hourAngle) * hourLen).toFloat(),
+            ),
+            strokeWidth = 2.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+
+        // Minute hand
+        val minuteAngle = (minute * 6.0 - 90.0) * PI / 180.0
+        val minuteLen = radius * 0.72f
+        drawLine(
+            color = colors.ink,
+            start = center,
+            end = Offset(
+                center.x + (cos(minuteAngle) * minuteLen).toFloat(),
+                center.y + (sin(minuteAngle) * minuteLen).toFloat(),
+            ),
+            strokeWidth = 1.4.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+
+        // Single Sage center pivot dot
+        drawCircle(
+            color = colors.accent,
+            radius = 2.6.dp.toPx(),
+            center = center,
+        )
     }
 }

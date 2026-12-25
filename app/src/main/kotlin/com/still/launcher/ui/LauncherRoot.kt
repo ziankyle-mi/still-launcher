@@ -51,11 +51,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.still.launcher.data.ThemePolarity
 import com.still.launcher.ui.components.AppActionSheet
+import com.still.launcher.ui.components.HomeCustomizeSheet
 import com.still.launcher.ui.components.LockAccessibilityDialog
 import com.still.launcher.ui.components.MindfulPauseDialog
 import com.still.launcher.ui.components.RenameAppDialog
 import com.still.launcher.ui.drawer.AllAppsScreen
 import com.still.launcher.ui.home.HomeScreen
+import com.still.launcher.ui.onboarding.OnboardingScreen
 import com.still.launcher.ui.search.SearchScreen
 import com.still.launcher.ui.settings.SettingsRootScreen
 import com.still.launcher.ui.settings.SettingsSubScreenHost
@@ -83,11 +85,13 @@ fun LauncherRoot(
         }
     }
 
-    val canNavigateBack = uiState.destination != LauncherDestination.HOME ||
+    val canNavigateBack = uiState.showOnboarding ||
+        uiState.destination != LauncherDestination.HOME ||
         uiState.activeActionApp != null ||
         uiState.renamingApp != null ||
         uiState.mindfulPauseApp != null ||
         uiState.showLockPermissionPrompt ||
+        uiState.showHomeCustomizeSheet ||
         uiState.isSleepVeilActive
 
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
@@ -125,7 +129,7 @@ fun LauncherRoot(
                 .background(colors.background),
         ) {
             AnimatedContent(
-                targetState = uiState.destination to uiState.settingsPage,
+                targetState = Triple(uiState.showOnboarding, uiState.destination, uiState.settingsPage),
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -147,7 +151,7 @@ fun LauncherRoot(
                         }
 
                         motion.enableDirectionalScale -> {
-                            val enteringHome = targetState.first == LauncherDestination.HOME
+                            val enteringHome = !targetState.first && targetState.second == LauncherDestination.HOME
                             val slideOffset: (Int) -> Int = { fullHeight ->
                                 if (enteringHome) -fullHeight / 28 else fullHeight / 24
                             }
@@ -170,57 +174,71 @@ fun LauncherRoot(
                     }
                 },
                 label = "still_screen_transition",
-            ) { (destination, settingsPage) ->
-                when (destination) {
-                    LauncherDestination.HOME -> HomeScreen(
-                        settings = settings,
-                        wallpaperRevision = uiState.wallpaperRevision,
-                        favoriteApps = uiState.favoriteApps,
-                        loadSystemIcon = viewModel::loadSystemIcon,
-                        onAppClick = viewModel::requestAppLaunch,
-                        onAppLongClick = viewModel::openAppActions,
-                        onGesture = viewModel::triggerGesture,
-                        onOpenSettings = { viewModel.navigateTo(LauncherDestination.SETTINGS) },
-                        onOpenClock = viewModel::openClock,
-                        onOpenCalendar = viewModel::openCalendar,
+            ) { (showOnboarding, destination, settingsPage) ->
+                if (showOnboarding) {
+                    OnboardingScreen(
+                        uiState = uiState,
+                        onOpenDefaultHome = viewModel::openDefaultHomeSettings,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onSelectPolarity = viewModel::setPolarity,
+                        onSelectAccent = viewModel::setAccent,
+                        onSelectGraphicsQuality = viewModel::setGraphicsQuality,
+                        onBack = viewModel::previousOnboardingStep,
+                        onNext = viewModel::nextOnboardingStep,
+                        onSkip = viewModel::skipOnboarding,
                     )
+                } else {
+                    when (destination) {
+                        LauncherDestination.HOME -> HomeScreen(
+                            settings = settings,
+                            wallpaperRevision = uiState.wallpaperRevision,
+                            favoriteApps = uiState.favoriteApps,
+                            loadSystemIcon = viewModel::loadSystemIcon,
+                            onAppClick = viewModel::requestAppLaunch,
+                            onAppLongClick = viewModel::openAppActions,
+                            onGesture = viewModel::triggerGesture,
+                            onCustomizeHome = viewModel::openHomeCustomize,
+                            onOpenClock = viewModel::openClock,
+                            onOpenCalendar = viewModel::openCalendar,
+                        )
 
-                    LauncherDestination.ALL_APPS -> AllAppsScreen(
-                        settings = settings,
-                        sections = uiState.drawerSections,
-                        loadSystemIcon = viewModel::loadSystemIcon,
-                        onAppClick = viewModel::requestAppLaunch,
-                        onAppLongClick = viewModel::openAppActions,
-                        onOpenSearch = { viewModel.navigateTo(LauncherDestination.SEARCH) },
-                        onOpenSettings = { viewModel.navigateTo(LauncherDestination.SETTINGS) },
-                        onClose = { viewModel.onBackPressed() },
-                    )
+                        LauncherDestination.ALL_APPS -> AllAppsScreen(
+                            settings = settings,
+                            sections = uiState.drawerSections,
+                            loadSystemIcon = viewModel::loadSystemIcon,
+                            onAppClick = viewModel::requestAppLaunch,
+                            onAppLongClick = viewModel::openAppActions,
+                            onOpenSearch = { viewModel.navigateTo(LauncherDestination.SEARCH) },
+                            onOpenSettings = { viewModel.navigateTo(LauncherDestination.SETTINGS) },
+                            onClose = { viewModel.onBackPressed() },
+                        )
 
-                    LauncherDestination.SEARCH -> SearchScreen(
-                        settings = settings,
-                        query = uiState.searchQuery,
-                        results = uiState.searchResults,
-                        loadSystemIcon = viewModel::loadSystemIcon,
-                        onQueryChange = viewModel::updateSearchQuery,
-                        onSubmitSearch = viewModel::launchTopSearchMatch,
-                        onAppClick = viewModel::requestAppLaunch,
-                        onAppLongClick = viewModel::openAppActions,
-                        onBack = { viewModel.onBackPressed() },
-                    )
+                        LauncherDestination.SEARCH -> SearchScreen(
+                            settings = settings,
+                            query = uiState.searchQuery,
+                            results = uiState.searchResults,
+                            loadSystemIcon = viewModel::loadSystemIcon,
+                            onQueryChange = viewModel::updateSearchQuery,
+                            onSubmitSearch = viewModel::launchTopSearchMatch,
+                            onAppClick = viewModel::requestAppLaunch,
+                            onAppLongClick = viewModel::openAppActions,
+                            onBack = { viewModel.onBackPressed() },
+                        )
 
-                    LauncherDestination.SETTINGS -> {
-                        if (settingsPage == SettingsPage.ROOT) {
-                            SettingsRootScreen(
-                                onBack = { viewModel.onBackPressed() },
-                                onSelectPage = viewModel::navigateToSettingsPage,
-                            )
-                        } else {
-                            SettingsSubScreenHost(
-                                page = settingsPage,
-                                uiState = uiState,
-                                viewModel = viewModel,
-                                onBack = { viewModel.onBackPressed() },
-                            )
+                        LauncherDestination.SETTINGS -> {
+                            if (settingsPage == SettingsPage.ROOT) {
+                                SettingsRootScreen(
+                                    onBack = { viewModel.onBackPressed() },
+                                    onSelectPage = viewModel::navigateToSettingsPage,
+                                )
+                            } else {
+                                SettingsSubScreenHost(
+                                    page = settingsPage,
+                                    uiState = uiState,
+                                    viewModel = viewModel,
+                                    onBack = { viewModel.onBackPressed() },
+                                )
+                            }
                         }
                     }
                 }
@@ -261,6 +279,25 @@ fun LauncherRoot(
                         color = colors.ink,
                     )
                 }
+            }
+
+            // Long-press Home quick customize sheet (clock format, show/remove elements, add/remove apps)
+            if (uiState.showHomeCustomizeSheet) {
+                HomeCustomizeSheet(
+                    settings = settings,
+                    allApps = uiState.allApps,
+                    favoriteApps = uiState.favoriteApps,
+                    onSelectClockFormat = viewModel::setClockFormat,
+                    onSetShowClock = viewModel::setShowClock,
+                    onSetShowDate = viewModel::setShowDate,
+                    onSetShowBattery = viewModel::setShowBattery,
+                    onSetShowHomeIcons = viewModel::setShowHomeIcons,
+                    onSetShowGeometry = viewModel::setShowGeometryBackdrop,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onMoveFavorite = viewModel::moveFavorite,
+                    onOpenSettings = viewModel::openSettingsFromCustomize,
+                    onDismiss = viewModel::dismissHomeCustomize,
+                )
             }
 
             // Long-press app action sheet

@@ -14,6 +14,7 @@ import com.still.launcher.data.AppRepository
 import com.still.launcher.data.AppSection
 import com.still.launcher.data.BackupManager
 import com.still.launcher.data.CaughtNotification
+import com.still.launcher.data.ClockFormat
 import com.still.launcher.data.FontScalePreset
 import com.still.launcher.data.GestureAction
 import com.still.launcher.data.GestureSlot
@@ -62,6 +63,9 @@ enum class SettingsPage(val title: String) {
 @Immutable
 data class LauncherUiState(
     val settings: LauncherSettings = LauncherSettings(),
+    val isSettingsLoaded: Boolean = false,
+    val isOnboardingReplayActive: Boolean = false,
+    val onboardingStep: Int = 0,
     val allApps: List<AppEntry> = emptyList(),
     val favoriteApps: List<AppEntry> = emptyList(),
     val drawerSections: List<AppSection> = emptyList(),
@@ -73,6 +77,7 @@ data class LauncherUiState(
     val renamingApp: AppEntry? = null,
     val mindfulPauseApp: AppEntry? = null,
     val showLockPermissionPrompt: Boolean = false,
+    val showHomeCustomizeSheet: Boolean = false,
     val isSleepVeilActive: Boolean = false,
     val statusNotice: String? = null,
     val isDefaultHome: Boolean = false,
@@ -80,16 +85,22 @@ data class LauncherUiState(
     val isNotificationAccessGranted: Boolean = false,
     val quietDigest: List<CaughtNotification> = emptyList(),
     val wallpaperRevision: Int = 0,
-)
+) {
+    val showOnboarding: Boolean
+        get() = isOnboardingReplayActive || (isSettingsLoaded && !settings.hasCompletedOnboarding)
+}
 
 private data class TransientState(
     val searchQuery: String = "",
     val destination: LauncherDestination = LauncherDestination.HOME,
     val settingsPage: SettingsPage = SettingsPage.ROOT,
+    val isOnboardingReplayActive: Boolean = false,
+    val onboardingStep: Int = 0,
     val activeActionApp: AppEntry? = null,
     val renamingApp: AppEntry? = null,
     val mindfulPauseApp: AppEntry? = null,
     val showLockPermissionPrompt: Boolean = false,
+    val showHomeCustomizeSheet: Boolean = false,
     val isSleepVeilActive: Boolean = false,
     val statusNotice: String? = null,
     val isDefaultHome: Boolean = false,
@@ -155,6 +166,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
         LauncherUiState(
             settings = settings,
+            isSettingsLoaded = true,
+            isOnboardingReplayActive = nav.isOnboardingReplayActive,
+            onboardingStep = nav.onboardingStep,
             allApps = decoratedApps,
             favoriteApps = favorites,
             drawerSections = sections,
@@ -166,6 +180,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             renamingApp = nav.renamingApp?.let { byKey[it.componentKey] ?: it },
             mindfulPauseApp = nav.mindfulPauseApp?.let { byKey[it.componentKey] ?: it },
             showLockPermissionPrompt = nav.showLockPermissionPrompt,
+            showHomeCustomizeSheet = nav.showHomeCustomizeSheet,
             isSleepVeilActive = nav.isSleepVeilActive,
             statusNotice = nav.statusNotice,
             isDefaultHome = nav.isDefaultHome,
@@ -231,9 +246,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onBackPressed(): Boolean {
         val current = transient.value
+        val onboardingVisible = uiState.value.showOnboarding
         return when {
+            onboardingVisible -> {
+                when {
+                    current.onboardingStep > 0 -> {
+                        transient.value = current.copy(onboardingStep = current.onboardingStep - 1)
+                        true
+                    }
+                    current.isOnboardingReplayActive -> {
+                        transient.value = current.copy(
+                            isOnboardingReplayActive = false,
+                            onboardingStep = 0,
+                        )
+                        true
+                    }
+                    else -> true
+                }
+            }
             current.isSleepVeilActive -> {
                 transient.value = current.copy(isSleepVeilActive = false)
+                true
+            }
+            current.showHomeCustomizeSheet -> {
+                transient.value = current.copy(showHomeCustomizeSheet = false)
                 true
             }
             current.showLockPermissionPrompt -> {
@@ -277,7 +313,51 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             renamingApp = null,
             mindfulPauseApp = null,
             showLockPermissionPrompt = false,
+            showHomeCustomizeSheet = false,
             isSleepVeilActive = false,
+        )
+    }
+
+    fun nextOnboardingStep() {
+        val step = transient.value.onboardingStep
+        if (step >= 3) {
+            completeOnboarding()
+        } else {
+            transient.value = transient.value.copy(onboardingStep = step + 1)
+        }
+    }
+
+    fun previousOnboardingStep() {
+        val step = transient.value.onboardingStep
+        if (step > 0) {
+            transient.value = transient.value.copy(onboardingStep = step - 1)
+        }
+    }
+
+    fun skipOnboarding() {
+        completeOnboarding()
+    }
+
+    fun completeOnboarding() {
+        val wasReplay = transient.value.isOnboardingReplayActive
+        transient.value = transient.value.copy(
+            isOnboardingReplayActive = false,
+            onboardingStep = 0,
+            destination = LauncherDestination.HOME,
+            settingsPage = SettingsPage.ROOT,
+        )
+        if (!uiState.value.settings.hasCompletedOnboarding) {
+            updateSettings { it.copy(hasCompletedOnboarding = true) }
+        }
+        if (wasReplay) {
+            showNotice("Setup guide complete.")
+        }
+    }
+
+    fun replayOnboarding() {
+        transient.value = transient.value.copy(
+            isOnboardingReplayActive = true,
+            onboardingStep = 0,
         )
     }
 
@@ -597,8 +677,31 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         showNotice("Graphics: ${quality.label}.")
     }
 
+    fun openHomeCustomize() {
+        transient.value = transient.value.copy(
+            showHomeCustomizeSheet = true,
+            activeActionApp = null,
+        )
+    }
+
+    fun dismissHomeCustomize() {
+        transient.value = transient.value.copy(showHomeCustomizeSheet = false)
+    }
+
+    fun openSettingsFromCustomize() {
+        transient.value = transient.value.copy(
+            showHomeCustomizeSheet = false,
+            destination = LauncherDestination.SETTINGS,
+            settingsPage = SettingsPage.ROOT,
+        )
+    }
+
     fun setShowGeometryBackdrop(show: Boolean) = updateSettings { it.copy(showGeometryBackdrop = show) }
     fun setUse24HourClock(use24h: Boolean) = updateSettings { it.copy(use24HourClock = use24h) }
+    fun setClockFormat(format: ClockFormat) {
+        updateSettings { it.copy(clockFormat = format) }
+        showNotice("Clock: ${format.label}.")
+    }
     fun setShowClock(show: Boolean) = updateSettings { it.copy(showClock = show) }
     fun setShowDate(show: Boolean) = updateSettings { it.copy(showDate = show) }
     fun setShowBattery(show: Boolean) = updateSettings { it.copy(showBattery = show) }
@@ -718,7 +821,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             WallpaperStorage.clear(getApplication())
             val seeded = AppSearchMatcher.seedDefaultFavorites(uiState.value.allApps, maxCount = 5)
             settingsRepository.replaceAll(
-                LauncherSettings(favoriteKeys = seeded, hasSeededFavorites = true),
+                LauncherSettings(
+                    favoriteKeys = seeded,
+                    hasSeededFavorites = true,
+                    hasCompletedOnboarding = true,
+                ),
             )
             transient.value = transient.value.copy(
                 wallpaperRevision = transient.value.wallpaperRevision + 1,
