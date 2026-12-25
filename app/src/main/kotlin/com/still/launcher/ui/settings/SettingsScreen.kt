@@ -36,6 +36,7 @@ import com.still.launcher.ui.theme.StillTheme
 fun SettingsRootScreen(
     onBack: () -> Unit,
     onSelectPage: (SettingsPage) -> Unit,
+    hasBottomNotice: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = StillTheme.colors
@@ -46,7 +47,7 @@ fun SettingsRootScreen(
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .then(if (hasBottomNotice) Modifier else Modifier.navigationBarsPadding()),
     ) {
         SettingsTopBar(
             title = "Settings",

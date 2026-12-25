@@ -60,6 +60,7 @@ fun AllAppsScreen(
     settings: LauncherSettings,
     sections: List<AppSection>,
     unreadPackages: Set<String>,
+    hasBottomNotice: Boolean = false,
     loadSystemIcon: suspend (String) -> ImageBitmap?,
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
@@ -162,7 +163,7 @@ fun AllAppsScreen(
                 }
             }
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .then(if (hasBottomNotice) Modifier else Modifier.navigationBarsPadding()),
     ) {
         // Header: "/ Apps" + Search action + Stepped architectural hairline (also accepts swipe-down to close)
         Column(

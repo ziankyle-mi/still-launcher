@@ -77,11 +77,12 @@ import com.still.launcher.data.GestureSlot
 import com.still.launcher.data.HomeItem
 import com.still.launcher.data.IconStyle
 import com.still.launcher.data.LauncherSettings
+import com.still.launcher.data.StillWallpaper
 import com.still.launcher.data.WallpaperStorage
 import com.still.launcher.domain.StillGlyph
-import com.still.launcher.ui.components.HomeQuietGeometryBackdrop
 import com.still.launcher.ui.components.StillAppRow
 import com.still.launcher.ui.components.StillIcon
+import com.still.launcher.ui.components.StillWallpaperBackdrop
 import com.still.launcher.ui.theme.StillEaseOut
 import com.still.launcher.ui.theme.StillTheme
 import java.time.LocalDateTime
@@ -144,6 +145,7 @@ fun HomeScreen(
     wallpaperRevision: Int,
     homeItems: List<HomeItem>,
     unreadPackages: Set<String>,
+    hasBottomNotice: Boolean = false,
     loadSystemIcon: suspend (String) -> ImageBitmap?,
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
@@ -263,8 +265,10 @@ fun HomeScreen(
             )
         }
 
-        if (settings.showGeometryBackdrop) {
-            HomeQuietGeometryBackdrop(
+        val activePreset = if (settings.showGeometryBackdrop) settings.wallpaperPreset else StillWallpaper.NONE
+        if (activePreset != StillWallpaper.NONE) {
+            StillWallpaperBackdrop(
+                preset = activePreset,
                 intensity = if (wallpaper != null) 0.72f else 1f,
                 parallaxY = smoothDragY * 0.72f,
             )
@@ -273,7 +277,7 @@ fun HomeScreen(
         val contentModifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .then(if (hasBottomNotice) Modifier else Modifier.navigationBarsPadding())
             .graphicsLayer {
                 if (motion.enableParallax) {
                     translationY = smoothDragY * 0.45f

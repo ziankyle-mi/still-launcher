@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
@@ -64,12 +69,14 @@ import com.still.launcher.data.HomeItem
 import com.still.launcher.data.IconStyle
 import com.still.launcher.data.LauncherSettings
 import com.still.launcher.data.NotificationRule
+import com.still.launcher.data.StillWallpaper
 import com.still.launcher.data.ThemePolarity
 import com.still.launcher.domain.StillGlyph
 import com.still.launcher.ui.LauncherUiState
 import com.still.launcher.ui.LauncherViewModel
 import com.still.launcher.ui.SettingsPage
 import com.still.launcher.ui.components.StillIcon
+import com.still.launcher.ui.components.StillWallpaperBackdrop
 import com.still.launcher.ui.theme.StillTheme
 
 @Composable
@@ -78,6 +85,7 @@ fun SettingsSubScreenHost(
     uiState: LauncherUiState,
     viewModel: LauncherViewModel,
     onBack: () -> Unit,
+    hasBottomNotice: Boolean = false,
 ) {
     val colors = StillTheme.colors
 
@@ -86,7 +94,7 @@ fun SettingsSubScreenHost(
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .then(if (hasBottomNotice) Modifier else Modifier.navigationBarsPadding()),
     ) {
         SettingsTopBar(
             title = page.title,
@@ -166,8 +174,70 @@ private fun AppearancePage(
     )
 
     Spacer(modifier = Modifier.height(22.dp))
-    SectionHeader("HOME WALLPAPER")
-    Spacer(modifier = Modifier.height(6.dp))
+    SectionHeader("CURATED WALLPAPERS")
+    Spacer(modifier = Modifier.height(10.dp))
+    val activePreset = if (hasWallpaper) {
+        null
+    } else if (settings.showGeometryBackdrop) {
+        settings.wallpaperPreset
+    } else {
+        StillWallpaper.NONE
+    }
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        items(StillWallpaper.entries) { preset ->
+            val selected = activePreset == preset
+            Column(
+                modifier = Modifier
+                    .width(104.dp)
+                    .clickable { viewModel.setWallpaperPreset(preset) },
+                horizontalAlignment = Alignment.Start,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(104.dp)
+                        .height(162.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(colors.background)
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) colors.accent else colors.hairline,
+                            shape = RoundedCornerShape(4.dp),
+                        ),
+                ) {
+                    StillWallpaperBackdrop(
+                        preset = preset,
+                        isPreview = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Spacer(modifier = Modifier.height(7.dp))
+                Text(
+                    text = preset.label,
+                    style = typography.caption.copy(
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    color = if (selected) colors.accent else colors.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+    if (activePreset != null) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = activePreset.caption,
+            style = typography.caption,
+            color = colors.inkMuted,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(20.dp))
+    SectionHeader("CUSTOM PHOTO")
+    Spacer(modifier = Modifier.height(4.dp))
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -177,7 +247,7 @@ private fun AppearancePage(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = if (hasWallpaper) "Custom wallpaper active" else "No custom wallpaper",
+                text = if (hasWallpaper) "Custom photo active" else "Use your own image",
                 style = typography.settingTitle,
                 color = colors.ink,
             )

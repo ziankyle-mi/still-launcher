@@ -43,6 +43,7 @@ import com.still.launcher.data.AppEntry
 import com.still.launcher.data.ClockFormat
 import com.still.launcher.data.HomeItem
 import com.still.launcher.data.LauncherSettings
+import com.still.launcher.data.StillWallpaper
 import com.still.launcher.domain.StillGlyph
 import com.still.launcher.ui.LauncherViewModel
 import com.still.launcher.ui.theme.StillTheme
@@ -54,6 +55,7 @@ fun HomeCustomizeSheet(
     allApps: List<AppEntry>,
     homeItems: List<HomeItem>,
     onSelectClockFormat: (ClockFormat) -> Unit,
+    onSelectWallpaperPreset: (StillWallpaper) -> Unit,
     onSetShowClock: (Boolean) -> Unit,
     onSetShowDate: (Boolean) -> Unit,
     onSetShowBattery: (Boolean) -> Unit,
@@ -155,6 +157,57 @@ fun HomeCustomizeSheet(
                             ) {
                                 Text(
                                     text = format.label,
+                                    style = typography.settingSubtitle.copy(
+                                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                    ),
+                                    color = if (selected) colors.accent else colors.inkMuted,
+                                    modifier = Modifier.drawBehind {
+                                        if (selected) {
+                                            val stroke = 1.5.dp.toPx()
+                                            val y = size.height + 4.dp.toPx()
+                                            drawLine(
+                                                color = accent,
+                                                start = Offset(0f, y),
+                                                end = Offset(size.width, y),
+                                                strokeWidth = stroke,
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "WALLPAPER",
+                        style = typography.sectionLabel,
+                        color = colors.inkMuted,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        val accent = colors.accent
+                        val activeWallpaper = if (!settings.customWallpaperPath.isNullOrBlank()) {
+                            null
+                        } else if (settings.showGeometryBackdrop) {
+                            settings.wallpaperPreset
+                        } else {
+                            StillWallpaper.NONE
+                        }
+                        StillWallpaper.entries.forEach { preset ->
+                            val selected = activeWallpaper == preset
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+                                    .clickable { onSelectWallpaperPreset(preset) }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text(
+                                    text = preset.label,
                                     style = typography.settingSubtitle.copy(
                                         fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                                     ),

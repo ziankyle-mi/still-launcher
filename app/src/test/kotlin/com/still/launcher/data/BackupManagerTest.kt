@@ -14,6 +14,7 @@ class BackupManagerTest {
             iconStyle = IconStyle.TEXT_ONLY,
             fontScale = FontScalePreset.LARGE,
             graphicsQuality = GraphicsQuality.BEST,
+            wallpaperPreset = StillWallpaper.HALFTONE_HORIZON,
             customWallpaperPath = "/data/user/0/com.still.launcher/files/still_custom_wallpaper.jpg",
             wallpaperDimAlpha = 0.75f,
             use24HourClock = true,

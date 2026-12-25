@@ -8,12 +8,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
@@ -128,141 +128,148 @@ fun LauncherRoot(
         val colors = StillTheme.colors
         val motion = StillTheme.motion
 
+        val hasBottomNotice = !uiState.statusNotice.isNullOrBlank()
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.background),
         ) {
-            AnimatedContent(
-                targetState = Triple(uiState.showOnboarding, uiState.destination, uiState.settingsPage),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        if (predictiveBackProgress > 0f && motion.transitionMs > 0) {
-                            val p = predictiveBackProgress.coerceIn(0f, 1f)
-                            val scale = 1f - (p * 0.055f)
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = p * 36f
-                            alpha = 1f - (p * 0.16f)
+            Column(modifier = Modifier.fillMaxSize()) {
+                AnimatedContent(
+                    targetState = Triple(uiState.showOnboarding, uiState.destination, uiState.settingsPage),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            if (predictiveBackProgress > 0f && motion.transitionMs > 0) {
+                                val p = predictiveBackProgress.coerceIn(0f, 1f)
+                                val scale = 1f - (p * 0.055f)
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = p * 36f
+                                alpha = 1f - (p * 0.16f)
+                            }
+                        },
+                    transitionSpec = {
+                        val dur = motion.transitionMs
+                        when {
+                            dur <= 70 -> {
+                                fadeIn(tween(dur, easing = StillEaseOut)) togetherWith
+                                    fadeOut(tween((dur - 20).coerceAtLeast(0), easing = StillEaseOut))
+                            }
+
+                            motion.enableDirectionalScale -> {
+                                val enteringHome = !targetState.first && targetState.second == LauncherDestination.HOME
+                                val slideOffset: (Int) -> Int = { fullHeight ->
+                                    if (enteringHome) -fullHeight / 28 else fullHeight / 24
+                                }
+                                (fadeIn(tween(dur, easing = StillEaseOut)) +
+                                    slideInVertically(tween(dur, easing = StillEaseOut), slideOffset) +
+                                    scaleIn(tween(dur, easing = StillEaseOut), initialScale = 0.985f))
+                                    .togetherWith(
+                                        fadeOut(tween((dur - 50).coerceAtLeast(40), easing = StillEaseOut)) +
+                                            scaleOut(tween(dur, easing = StillEaseOut), targetScale = 0.99f),
+                                    )
+                            }
+
+                            else -> {
+                                (fadeIn(tween(dur, easing = StillEaseOut)) +
+                                    slideInVertically(tween(dur, easing = StillEaseOut)) { it / 28 })
+                                    .togetherWith(
+                                        fadeOut(tween((dur - 40).coerceAtLeast(40), easing = StillEaseOut)),
+                                    )
+                            }
                         }
                     },
-                transitionSpec = {
-                    val dur = motion.transitionMs
-                    when {
-                        dur <= 70 -> {
-                            fadeIn(tween(dur, easing = StillEaseOut)) togetherWith
-                                fadeOut(tween((dur - 20).coerceAtLeast(0), easing = StillEaseOut))
-                        }
-
-                        motion.enableDirectionalScale -> {
-                            val enteringHome = !targetState.first && targetState.second == LauncherDestination.HOME
-                            val slideOffset: (Int) -> Int = { fullHeight ->
-                                if (enteringHome) -fullHeight / 28 else fullHeight / 24
-                            }
-                            (fadeIn(tween(dur, easing = StillEaseOut)) +
-                                slideInVertically(tween(dur, easing = StillEaseOut), slideOffset) +
-                                scaleIn(tween(dur, easing = StillEaseOut), initialScale = 0.985f))
-                                .togetherWith(
-                                    fadeOut(tween((dur - 50).coerceAtLeast(40), easing = StillEaseOut)) +
-                                        scaleOut(tween(dur, easing = StillEaseOut), targetScale = 0.99f),
-                                )
-                        }
-
-                        else -> {
-                            (fadeIn(tween(dur, easing = StillEaseOut)) +
-                                slideInVertically(tween(dur, easing = StillEaseOut)) { it / 28 })
-                                .togetherWith(
-                                    fadeOut(tween((dur - 40).coerceAtLeast(40), easing = StillEaseOut)),
-                                )
-                        }
-                    }
-                },
-                label = "still_screen_transition",
-            ) { (showOnboarding, destination, settingsPage) ->
-                if (showOnboarding) {
-                    OnboardingScreen(
-                        uiState = uiState,
-                        onOpenDefaultHome = viewModel::openDefaultHomeSettings,
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onSelectPolarity = viewModel::setPolarity,
-                        onSelectAccent = viewModel::setAccent,
-                        onSelectGraphicsQuality = viewModel::setGraphicsQuality,
-                        onBack = viewModel::previousOnboardingStep,
-                        onNext = viewModel::nextOnboardingStep,
-                        onSkip = viewModel::skipOnboarding,
-                    )
-                } else {
-                    when (destination) {
-                        LauncherDestination.HOME -> HomeScreen(
-                            settings = settings,
-                            wallpaperRevision = uiState.wallpaperRevision,
-                            homeItems = uiState.homeItems,
-                            unreadPackages = uiState.unreadPackages,
-                            loadSystemIcon = viewModel::loadSystemIcon,
-                            onAppClick = viewModel::requestAppLaunch,
-                            onAppLongClick = viewModel::openAppActions,
-                            onEditFolder = viewModel::openFolderEditor,
-                            onGesture = viewModel::triggerGesture,
-                            onCustomizeHome = viewModel::openHomeCustomize,
-                            onOpenClock = viewModel::openClock,
-                            onOpenCalendar = viewModel::openCalendar,
+                    label = "still_screen_transition",
+                ) { (showOnboarding, destination, settingsPage) ->
+                    if (showOnboarding) {
+                        OnboardingScreen(
+                            uiState = uiState,
+                            onOpenDefaultHome = viewModel::openDefaultHomeSettings,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onSelectPolarity = viewModel::setPolarity,
+                            onSelectAccent = viewModel::setAccent,
+                            onSelectGraphicsQuality = viewModel::setGraphicsQuality,
+                            onBack = viewModel::previousOnboardingStep,
+                            onNext = viewModel::nextOnboardingStep,
+                            onSkip = viewModel::skipOnboarding,
                         )
+                    } else {
+                        when (destination) {
+                            LauncherDestination.HOME -> HomeScreen(
+                                settings = settings,
+                                wallpaperRevision = uiState.wallpaperRevision,
+                                homeItems = uiState.homeItems,
+                                unreadPackages = uiState.unreadPackages,
+                                hasBottomNotice = hasBottomNotice,
+                                loadSystemIcon = viewModel::loadSystemIcon,
+                                onAppClick = viewModel::requestAppLaunch,
+                                onAppLongClick = viewModel::openAppActions,
+                                onEditFolder = viewModel::openFolderEditor,
+                                onGesture = viewModel::triggerGesture,
+                                onCustomizeHome = viewModel::openHomeCustomize,
+                                onOpenClock = viewModel::openClock,
+                                onOpenCalendar = viewModel::openCalendar,
+                            )
 
-                        LauncherDestination.ALL_APPS -> AllAppsScreen(
-                            settings = settings,
-                            sections = uiState.drawerSections,
-                            unreadPackages = uiState.unreadPackages,
-                            loadSystemIcon = viewModel::loadSystemIcon,
-                            onAppClick = viewModel::requestAppLaunch,
-                            onAppLongClick = viewModel::openAppActions,
-                            onOpenSearch = { viewModel.navigateTo(LauncherDestination.SEARCH) },
-                            onOpenSettings = { viewModel.navigateTo(LauncherDestination.SETTINGS) },
-                            onClose = { viewModel.onBackPressed() },
-                        )
+                            LauncherDestination.ALL_APPS -> AllAppsScreen(
+                                settings = settings,
+                                sections = uiState.drawerSections,
+                                unreadPackages = uiState.unreadPackages,
+                                hasBottomNotice = hasBottomNotice,
+                                loadSystemIcon = viewModel::loadSystemIcon,
+                                onAppClick = viewModel::requestAppLaunch,
+                                onAppLongClick = viewModel::openAppActions,
+                                onOpenSearch = { viewModel.navigateTo(LauncherDestination.SEARCH) },
+                                onOpenSettings = { viewModel.navigateTo(LauncherDestination.SETTINGS) },
+                                onClose = { viewModel.onBackPressed() },
+                            )
 
-                        LauncherDestination.SEARCH -> SearchScreen(
-                            settings = settings,
-                            query = uiState.searchQuery,
-                            results = uiState.searchResults,
-                            utilities = uiState.searchUtilities,
-                            unreadPackages = uiState.unreadPackages,
-                            loadSystemIcon = viewModel::loadSystemIcon,
-                            onQueryChange = viewModel::updateSearchQuery,
-                            onSubmitSearch = viewModel::launchTopSearchMatch,
-                            onUtilityClick = viewModel::executeSearchUtility,
-                            onAppClick = viewModel::requestAppLaunch,
-                            onAppLongClick = viewModel::openAppActions,
-                            onBack = { viewModel.onBackPressed() },
-                        )
+                            LauncherDestination.SEARCH -> SearchScreen(
+                                settings = settings,
+                                query = uiState.searchQuery,
+                                results = uiState.searchResults,
+                                utilities = uiState.searchUtilities,
+                                unreadPackages = uiState.unreadPackages,
+                                hasBottomNotice = hasBottomNotice,
+                                loadSystemIcon = viewModel::loadSystemIcon,
+                                onQueryChange = viewModel::updateSearchQuery,
+                                onSubmitSearch = viewModel::launchTopSearchMatch,
+                                onUtilityClick = viewModel::executeSearchUtility,
+                                onAppClick = viewModel::requestAppLaunch,
+                                onAppLongClick = viewModel::openAppActions,
+                                onBack = { viewModel.onBackPressed() },
+                            )
 
-                        LauncherDestination.SETTINGS -> {
-                            if (settingsPage == SettingsPage.ROOT) {
-                                SettingsRootScreen(
-                                    onBack = { viewModel.onBackPressed() },
-                                    onSelectPage = viewModel::navigateToSettingsPage,
-                                )
-                            } else {
-                                SettingsSubScreenHost(
-                                    page = settingsPage,
-                                    uiState = uiState,
-                                    viewModel = viewModel,
-                                    onBack = { viewModel.onBackPressed() },
-                                )
+                            LauncherDestination.SETTINGS -> {
+                                if (settingsPage == SettingsPage.ROOT) {
+                                    SettingsRootScreen(
+                                        onBack = { viewModel.onBackPressed() },
+                                        onSelectPage = viewModel::navigateToSettingsPage,
+                                        hasBottomNotice = hasBottomNotice,
+                                    )
+                                } else {
+                                    SettingsSubScreenHost(
+                                        page = settingsPage,
+                                        uiState = uiState,
+                                        viewModel = viewModel,
+                                        onBack = { viewModel.onBackPressed() },
+                                        hasBottomNotice = hasBottomNotice,
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // 01 · Hairline Rule status notice (zero pill/card, draining Sage stroke, polite TalkBack liveRegion)
-            HairlineStatusNotice(
-                message = uiState.statusNotice,
-                noticeId = uiState.statusNoticeId,
-                useWallpaperScrim = !settings.customWallpaperPath.isNullOrBlank() &&
-                    uiState.destination == LauncherDestination.HOME,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
+                // 01 · Hairline Rule status notice docked cleanly below content (zero overlap / never blocks controls)
+                HairlineStatusNotice(
+                    message = uiState.statusNotice,
+                    noticeId = uiState.statusNoticeId,
+                )
+            }
 
             // Long-press Home quick customize sheet (clock format, show/remove elements, add/remove apps & folders)
             if (uiState.showHomeCustomizeSheet) {
@@ -271,6 +278,7 @@ fun LauncherRoot(
                     allApps = uiState.allApps,
                     homeItems = uiState.homeItems,
                     onSelectClockFormat = viewModel::setClockFormat,
+                    onSelectWallpaperPreset = viewModel::setWallpaperPreset,
                     onSetShowClock = viewModel::setShowClock,
                     onSetShowDate = viewModel::setShowDate,
                     onSetShowBattery = viewModel::setShowBattery,
@@ -362,7 +370,6 @@ fun LauncherRoot(
 private fun HairlineStatusNotice(
     message: String?,
     noticeId: Long,
-    useWallpaperScrim: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = StillTheme.colors
@@ -391,32 +398,26 @@ private fun HairlineStatusNotice(
 
     AnimatedVisibility(
         visible = !message.isNullOrBlank(),
-        enter = fadeIn(tween(motion.microMs, easing = StillEaseOut)) +
-            slideInVertically(tween(motion.transitionMs, easing = StillEaseOut)) { it / 3 },
-        exit = fadeOut(tween(motion.microMs, easing = StillEaseOut)) +
-            slideOutVertically(tween(motion.microMs, easing = StillEaseOut)) { it / 3 },
+        enter = expandVertically(
+            animationSpec = tween(motion.transitionMs, easing = StillEaseOut),
+            expandFrom = Alignment.Bottom,
+        ) + fadeIn(tween(motion.microMs, easing = StillEaseOut)),
+        exit = shrinkVertically(
+            animationSpec = tween(motion.microMs, easing = StillEaseOut),
+            shrinkTowards = Alignment.Bottom,
+        ) + fadeOut(tween(motion.microMs, easing = StillEaseOut)),
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (useWallpaperScrim) {
-                    Modifier.background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                colors.background.copy(alpha = 0.72f),
-                            ),
-                        ),
-                    )
-                } else {
-                    Modifier
-                },
-            )
+            .background(colors.background)
             .navigationBarsPadding()
             .imePadding()
-            .padding(start = 28.dp, end = 28.dp, top = 12.dp, bottom = 18.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 10.dp),
+        ) {
             // Full-width 1dp hairline rule with draining 1.5dp Sage accent stroke
             Box(
                 modifier = Modifier
@@ -442,9 +443,9 @@ private fun HairlineStatusNotice(
                 text = displayedMessage,
                 style = typography.caption,
                 color = colors.ink,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 10.dp),
+                modifier = Modifier.padding(top = 7.dp),
             )
         }
     }

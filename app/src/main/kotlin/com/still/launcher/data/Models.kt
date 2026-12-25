@@ -67,6 +67,16 @@ enum class ClockFormat(val label: String) {
 }
 
 @Serializable
+enum class StillWallpaper(val label: String, val caption: String) {
+    QUIET_GEOMETRY("Quiet Geometry", "Sweeping hairline arc and matte tonal plane"),
+    DRAFTING_GRID("Drafting Grid", "Swiss millimeter grid with corner crop marks"),
+    MONOLITH("Monolith", "Sculptural diagonal monolith light and shadow"),
+    HALFTONE_HORIZON("Halftone", "Tactile print dot-matrix dissolving upward"),
+    TOPOGRAPHY("Topography", "Concentric elevation contour hairlines"),
+    NONE("Pure Surface", "Matte Obsidian or Warm Paper, zero artwork"),
+}
+
+@Serializable
 enum class GraphicsQuality(val label: String, val summary: String) {
     PERFORMANCE(
         label = "Performance",
@@ -167,6 +177,7 @@ data class LauncherSettings(
     val fontScale: FontScalePreset = FontScalePreset.DEFAULT,
     val graphicsQuality: GraphicsQuality = GraphicsQuality.DEFAULT,
     val showGeometryBackdrop: Boolean = true,
+    val wallpaperPreset: StillWallpaper = StillWallpaper.QUIET_GEOMETRY,
     val customWallpaperPath: String? = null,
     val wallpaperDimAlpha: Float = 0.60f,
     val use24HourClock: Boolean = false,
@@ -226,7 +237,7 @@ data class LauncherSettings(
 @Serializable
 data class StillBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
-    val appVersion: String = "1.0.5",
+    val appVersion: String = "1.0.6",
     val settings: LauncherSettings = LauncherSettings(),
 ) {
     companion object {

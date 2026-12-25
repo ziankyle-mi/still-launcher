@@ -14,7 +14,7 @@ object BackupManager {
     fun exportToJson(settings: LauncherSettings): String {
         val payload = StillBackupPayload(
             schemaVersion = StillBackupPayload.CURRENT_SCHEMA_VERSION,
-            appVersion = "1.0.5",
+            appVersion = "1.0.6",
             settings = settings,
         )
         return json.encodeToString(payload)

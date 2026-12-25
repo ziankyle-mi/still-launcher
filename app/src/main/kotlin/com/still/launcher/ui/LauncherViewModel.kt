@@ -25,6 +25,7 @@ import com.still.launcher.data.IconStyle
 import com.still.launcher.data.LauncherSettings
 import com.still.launcher.data.NotificationRule
 import com.still.launcher.data.SettingsRepository
+import com.still.launcher.data.StillWallpaper
 import com.still.launcher.data.ThemePolarity
 import com.still.launcher.data.WallpaperStorage
 import com.still.launcher.domain.AppSearchMatcher
@@ -871,7 +872,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    fun setShowGeometryBackdrop(show: Boolean) = updateSettings { it.copy(showGeometryBackdrop = show) }
+    fun setShowGeometryBackdrop(show: Boolean) = updateSettings {
+        it.copy(
+            showGeometryBackdrop = show,
+            wallpaperPreset = if (!show) StillWallpaper.NONE else if (it.wallpaperPreset == StillWallpaper.NONE) StillWallpaper.QUIET_GEOMETRY else it.wallpaperPreset,
+        )
+    }
+
+    fun setWallpaperPreset(preset: StillWallpaper) {
+        viewModelScope.launch {
+            val hadCustom = !uiState.value.settings.customWallpaperPath.isNullOrBlank()
+            if (hadCustom) {
+                WallpaperStorage.clear(getApplication())
+            }
+            settingsRepository.update {
+                it.copy(
+                    wallpaperPreset = preset,
+                    showGeometryBackdrop = preset != StillWallpaper.NONE,
+                    customWallpaperPath = null,
+                )
+            }
+            if (hadCustom) {
+                transient.value = transient.value.copy(
+                    wallpaperRevision = transient.value.wallpaperRevision + 1,
+                )
+            }
+        }
+        showNotice("Wallpaper: ${preset.label}.")
+    }
     fun setUse24HourClock(use24h: Boolean) = updateSettings { it.copy(use24HourClock = use24h) }
     fun setClockFormat(format: ClockFormat) {
         updateSettings { it.copy(clockFormat = format) }

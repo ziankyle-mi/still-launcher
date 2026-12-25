@@ -56,6 +56,7 @@ fun SearchScreen(
     results: List<AppEntry>,
     utilities: List<QuickSearchUtility>,
     unreadPackages: Set<String>,
+    hasBottomNotice: Boolean = false,
     loadSystemIcon: suspend (String) -> ImageBitmap?,
     onQueryChange: (String) -> Unit,
     onSubmitSearch: () -> Unit,
@@ -78,8 +79,10 @@ fun SearchScreen(
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding(),
+            .then(
+                if (hasBottomNotice) Modifier
+                else Modifier.navigationBarsPadding().imePadding(),
+            ),
     ) {
         if (settings.showGeometryBackdrop) {
             SearchQuietGeometryAccent()
