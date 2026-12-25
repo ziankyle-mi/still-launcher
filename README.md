@@ -1,29 +1,35 @@
 # still.
 
-A quiet Android launcher built in Kotlin and Jetpack Compose. Obsidian background, thin lines, pinned essentials, and nothing pulling at your attention. No ads, no tracking, no internet permission.
+A quiet Android launcher built in Kotlin and Jetpack Compose. Obsidian ground, thin lines, pinned essentials, and nothing pulling at your attention. No ads, no tracking, no internet permission.
+
+<p>
+  <img src="docs/preview/home.png" alt="still. home screen" width="270" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/preview/apps.png" alt="still. app drawer" width="270" />
+</p>
 
 ## Download
 
-Grab `still-launcher-v1.0.1.apk` (`2.1 MB`, R8-minified, release-signed) from [Releases](https://github.com/ziankyle-mi/still-launcher/releases/latest).
+Get the signed `v1.0.1` APK (`2.1 MB`, R8-minified) from [Releases](https://github.com/ziankyle-mi/still-launcher/releases/latest).
 
-- **`still-launcher-v1.0.1.apk` (recommended):** No AccessibilityService declared, so it avoids Google Play Protect's Enhanced Fraud Protection sideload block. Double-tap uses Quiet Standby (OLED blackout until Android auto-locks).
-- **`still-launcher-v1.0.1-instant-lock.apk` (optional):** Same app with the optional AccessibilityService for instant hardware lock, intended for ADB or power-user installs.
+- `still-launcher-v1.0.1.apk` is the default build. It leaves out `AccessibilityService` so Play Protect does not hard-block sideloading, and double-tap dims the screen into Quiet Standby (OLED black until Android auto-locks).
+- `still-launcher-v1.0.1-instant-lock.apk` is optional if you want instant hardware lock via Accessibility (usually installed over ADB).
 
 ## What it does
 
-- Home screen with a stacked tabular clock, date, offline battery percentage, up to 8 pinned apps, optional custom local wallpaper with a dark scrim, and a subtle Quiet Geometry backdrop.
-- Alphabetical app drawer with a right-edge A to Z scrub rail, floating letter loupe, swipe down from the top to close, and dedicated Search and Settings buttons.
-- Fast offline search with prefix and fuzzy matching, frequency tie-breaking, and optional auto-launch on a single match.
-- Long-press any app to pin it, rename it, hide it completely, mute it during Focus mode, or add a 3s/5s mindful pause before it opens.
-- Focus mode and a Hidden apps list under Settings where hidden apps stay out of Home, Drawer, and Search while still launchable privately when needed.
-- Three Graphics & Motion presets (`Performance`, `Default`, `Best`) so it runs light on low-end phones or with full damped motion and drag parallax on faster ones.
-- Configurable gestures (including double-tap to lock screen), Obsidian or Warm Paper surfaces, monochrome outline / monochrome system / text-only icons, and local JSON backup & restore.
+- Stacked tabular clock, date, offline battery percentage, up to 8 pinned apps, optional local wallpaper with a dark scrim, and a Quiet Geometry backdrop.
+- Alphabetical app drawer with a right-edge A to Z scrub rail, floating letter loupe, swipe down from the top to close, and separate Search and Settings buttons.
+- Offline search with prefix and fuzzy matching, launch-count tie-breaking, and optional auto-launch on a single match.
+- Long-press any app to pin, rename, hide, mute during Focus mode, or add a 3s or 5s mindful pause before opening.
+- Hidden apps stay out of Home, Drawer, and Search, while remaining launchable privately inside Settings under Focus.
+- Three Graphics and Motion presets (`Performance`, `Default`, `Best`) so it stays fast on older phones or runs with full damped motion and drag parallax on newer ones.
+- Configurable gestures, Obsidian or Warm Paper surfaces, monochrome outline / monochrome system / text-only icons, and local JSON backup and restore.
 
 ## Permissions
 
 - `QUERY_ALL_PACKAGES` to list and launch installed apps on-device.
-- `EXPAND_STATUS_BAR` if you bind swipe-down to the notification shade.
-- No `INTERNET`, no storage permissions, and no AccessibilityService in the standard release. Custom wallpapers go through Android Photo Picker and stay in private app storage.
+- `EXPAND_STATUS_BAR` if swipe-down is bound to notifications.
+- Zero `INTERNET`, zero storage permissions, and zero AccessibilityService in the default release. Custom wallpapers go through Android Photo Picker and stay in private app storage.
 
 ## Build locally
 
