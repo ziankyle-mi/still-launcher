@@ -19,7 +19,14 @@ class BackupManagerTest {
             use24HourClock = true,
             clockFormat = ClockFormat.ANALOG,
             showHomeIcons = false,
-            favoriteKeys = listOf("com.a/Main/0", "com.b/Main/0"),
+            favoriteKeys = listOf("com.a/Main/0", "folder:social", "com.b/Main/0"),
+            folders = listOf(
+                HomeFolder(
+                    id = "social",
+                    name = "Social Media",
+                    appKeys = listOf("com.ig/Main/0", "com.x/Main/0"),
+                ),
+            ),
             hasSeededFavorites = true,
             hasCompletedOnboarding = true,
             doubleTapAction = GestureAction.LOCK_SCREEN,
@@ -92,9 +99,17 @@ class BackupManagerTest {
         val fresh = LauncherSettings()
         assertEquals(false, fresh.hasCompletedOnboarding)
 
-        val completed = fresh.copy(hasCompletedOnboarding = true, clockFormat = ClockFormat.INLINE)
+        val completed = fresh.copy(
+            hasCompletedOnboarding = true,
+            clockFormat = ClockFormat.INLINE,
+            favoriteKeys = listOf("folder:work"),
+            folders = listOf(HomeFolder(id = "work", name = "Work", appKeys = listOf("com.mail/Main/0"))),
+        )
         val restored = BackupManager.importFromJson(BackupManager.exportToJson(completed)).getOrThrow()
         assertTrue(restored.hasCompletedOnboarding)
         assertEquals(ClockFormat.INLINE, restored.clockFormat)
+        assertEquals(1, restored.folders.size)
+        assertEquals("Work", restored.folders.first().name)
+        assertEquals(listOf("folder:work"), restored.favoriteKeys)
     }
 }

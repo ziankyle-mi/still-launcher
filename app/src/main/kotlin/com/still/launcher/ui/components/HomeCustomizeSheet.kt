@@ -41,7 +41,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.still.launcher.data.AppEntry
 import com.still.launcher.data.ClockFormat
+import com.still.launcher.data.HomeItem
 import com.still.launcher.data.LauncherSettings
+import com.still.launcher.domain.StillGlyph
+import com.still.launcher.ui.LauncherViewModel
 import com.still.launcher.ui.theme.StillTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -49,7 +52,7 @@ import com.still.launcher.ui.theme.StillTheme
 fun HomeCustomizeSheet(
     settings: LauncherSettings,
     allApps: List<AppEntry>,
-    favoriteApps: List<AppEntry>,
+    homeItems: List<HomeItem>,
     onSelectClockFormat: (ClockFormat) -> Unit,
     onSetShowClock: (Boolean) -> Unit,
     onSetShowDate: (Boolean) -> Unit,
@@ -58,14 +61,18 @@ fun HomeCustomizeSheet(
     onSetShowGeometry: (Boolean) -> Unit,
     onToggleFavorite: (AppEntry) -> Unit,
     onMoveFavorite: (String, Int) -> Unit,
+    onCreateFolder: (String) -> Unit,
+    onEditFolder: (String) -> Unit,
+    onDeleteFolder: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = StillTheme.colors
     val typography = StillTheme.typography
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var activeTab by remember { mutableIntStateOf(0) } // 0 = Layout, 1 = Apps
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Layout, 1 = Apps & Folders
     var filterQuery by remember { mutableStateOf("") }
+    var newFolderName by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -109,7 +116,7 @@ fun HomeCustomizeSheet(
                     onClick = { activeTab = 0 },
                 )
                 SheetTextTab(
-                    label = "Apps (${favoriteApps.size}/8)",
+                    label = "Apps & Folders (${homeItems.size}/${LauncherViewModel.MAX_HOME_SLOTS})",
                     selected = activeTab == 1,
                     onClick = { activeTab = 1 },
                 )
@@ -186,14 +193,55 @@ fun HomeCustomizeSheet(
                     HorizontalDivider(thickness = 1.dp, color = colors.hairline)
                     HomeElementToggleRow("Quiet geometry", settings.showGeometryBackdrop, onSetShowGeometry)
                 } else {
-                    if (favoriteApps.isNotEmpty()) {
+                    // Quick inline folder creator
+                    Text(
+                        text = "NEW FOLDER",
+                        style = typography.sectionLabel,
+                        color = colors.inkMuted,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicTextField(
+                            value = newFolderName,
+                            onValueChange = { newFolderName = it },
+                            singleLine = true,
+                            textStyle = typography.settingSubtitle.copy(color = colors.ink),
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { inner ->
+                                Box(modifier = Modifier.padding(vertical = 10.dp)) {
+                                    if (newFolderName.isEmpty()) {
+                                        Text(
+                                            text = "e.g. Social Media, Work...",
+                                            style = typography.settingSubtitle,
+                                            color = colors.inkMuted,
+                                        )
+                                    }
+                                    inner()
+                                }
+                            },
+                        )
+                        SheetTextAction("create", accent = true) {
+                            val name = newFolderName.trim().ifEmpty { "Social Media" }
+                            newFolderName = ""
+                            onCreateFolder(name)
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = colors.hairline)
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    if (homeItems.isNotEmpty()) {
                         Text(
-                            text = "ON HOME (${favoriteApps.size}/8)",
+                            text = "ON HOME (${homeItems.size}/${LauncherViewModel.MAX_HOME_SLOTS})",
                             style = typography.sectionLabel,
                             color = colors.inkMuted,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        favoriteApps.forEachIndexed { idx, app ->
+                        homeItems.forEachIndexed { idx, item ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -201,26 +249,66 @@ fun HomeCustomizeSheet(
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = app.displayLabel,
-                                    style = typography.settingTitle,
-                                    color = colors.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (idx > 0) {
-                                    SheetTextAction("up", accent = true) {
-                                        onMoveFavorite(app.componentKey, -1)
+                                when (item) {
+                                    is HomeItem.PinnedApp -> {
+                                        Text(
+                                            text = item.entry.displayLabel,
+                                            style = typography.settingTitle,
+                                            color = colors.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (idx > 0) {
+                                            SheetTextAction("up", accent = true) {
+                                                onMoveFavorite(item.slotKey, -1)
+                                            }
+                                        }
+                                        if (idx < homeItems.lastIndex) {
+                                            SheetTextAction("down", accent = true) {
+                                                onMoveFavorite(item.slotKey, 1)
+                                            }
+                                        }
+                                        SheetTextAction("remove", accent = false) {
+                                            onToggleFavorite(item.entry)
+                                        }
                                     }
-                                }
-                                if (idx < favoriteApps.lastIndex) {
-                                    SheetTextAction("down", accent = true) {
-                                        onMoveFavorite(app.componentKey, 1)
+
+                                    is HomeItem.Folder -> {
+                                        StillIcon(
+                                            glyph = StillGlyph.FOLDER,
+                                            contentDescription = null,
+                                            size = 16.dp,
+                                            tint = colors.accent,
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "${item.folder.name} (${item.apps.size})",
+                                            style = typography.settingTitle,
+                                            color = colors.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { onEditFolder(item.folder.id) },
+                                        )
+                                        if (idx > 0) {
+                                            SheetTextAction("up", accent = true) {
+                                                onMoveFavorite(item.slotKey, -1)
+                                            }
+                                        }
+                                        if (idx < homeItems.lastIndex) {
+                                            SheetTextAction("down", accent = true) {
+                                                onMoveFavorite(item.slotKey, 1)
+                                            }
+                                        }
+                                        SheetTextAction("edit", accent = true) {
+                                            onEditFolder(item.folder.id)
+                                        }
+                                        SheetTextAction("remove", accent = false) {
+                                            onDeleteFolder(item.folder.id)
+                                        }
                                     }
-                                }
-                                SheetTextAction("remove", accent = false) {
-                                    onToggleFavorite(app)
                                 }
                             }
                             HorizontalDivider(thickness = 1.dp, color = colors.hairline)

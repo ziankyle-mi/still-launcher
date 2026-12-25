@@ -19,6 +19,8 @@ import com.still.launcher.data.FontScalePreset
 import com.still.launcher.data.GestureAction
 import com.still.launcher.data.GestureSlot
 import com.still.launcher.data.GraphicsQuality
+import com.still.launcher.data.HomeFolder
+import com.still.launcher.data.HomeItem
 import com.still.launcher.data.IconStyle
 import com.still.launcher.data.LauncherSettings
 import com.still.launcher.data.NotificationRule
@@ -68,6 +70,7 @@ data class LauncherUiState(
     val onboardingStep: Int = 0,
     val allApps: List<AppEntry> = emptyList(),
     val favoriteApps: List<AppEntry> = emptyList(),
+    val homeItems: List<HomeItem> = emptyList(),
     val drawerSections: List<AppSection> = emptyList(),
     val searchQuery: String = "",
     val searchResults: List<AppEntry> = emptyList(),
@@ -75,6 +78,7 @@ data class LauncherUiState(
     val settingsPage: SettingsPage = SettingsPage.ROOT,
     val activeActionApp: AppEntry? = null,
     val renamingApp: AppEntry? = null,
+    val editingFolder: HomeFolder? = null,
     val mindfulPauseApp: AppEntry? = null,
     val showLockPermissionPrompt: Boolean = false,
     val showHomeCustomizeSheet: Boolean = false,
@@ -98,6 +102,7 @@ private data class TransientState(
     val onboardingStep: Int = 0,
     val activeActionApp: AppEntry? = null,
     val renamingApp: AppEntry? = null,
+    val editingFolderId: String? = null,
     val mindfulPauseApp: AppEntry? = null,
     val showLockPermissionPrompt: Boolean = false,
     val showHomeCustomizeSheet: Boolean = false,
@@ -149,10 +154,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
 
         val byKey = decoratedApps.associateBy { it.componentKey }
+        val foldersById = settings.folders.associateBy { it.id }
         val effectiveHidden = settings.effectiveHiddenKeys
-        val favorites = settings.favoriteKeys
-            .mapNotNull { byKey[it] }
-            .filterNot { settings.focusModeEnabled && it.componentKey in settings.focusBlockedAppKeys }
+        val homeItems = settings.favoriteKeys.mapNotNull { slotKey ->
+            val folderId = HomeFolder.folderIdFromKey(slotKey)
+            if (folderId != null) {
+                val folder = foldersById[folderId] ?: return@mapNotNull null
+                val folderApps = folder.appKeys
+                    .mapNotNull { byKey[it] }
+                    .filterNot { it.componentKey in effectiveHidden }
+                HomeItem.Folder(folder = folder, apps = folderApps)
+            } else {
+                val app = byKey[slotKey] ?: return@mapNotNull null
+                if (app.componentKey in effectiveHidden) null else HomeItem.PinnedApp(app)
+            }
+        }
+        val favorites = homeItems.filterIsInstance<HomeItem.PinnedApp>().map { it.entry }
         val sections = AppSearchMatcher.groupBySection(
             apps = decoratedApps,
             hiddenKeys = effectiveHidden,
@@ -171,6 +188,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             onboardingStep = nav.onboardingStep,
             allApps = decoratedApps,
             favoriteApps = favorites,
+            homeItems = homeItems,
             drawerSections = sections,
             searchQuery = nav.searchQuery,
             searchResults = searchResults,
@@ -178,6 +196,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             settingsPage = nav.settingsPage,
             activeActionApp = nav.activeActionApp?.let { byKey[it.componentKey] ?: it },
             renamingApp = nav.renamingApp?.let { byKey[it.componentKey] ?: it },
+            editingFolder = nav.editingFolderId?.let { foldersById[it] },
             mindfulPauseApp = nav.mindfulPauseApp?.let { byKey[it.componentKey] ?: it },
             showLockPermissionPrompt = nav.showLockPermissionPrompt,
             showHomeCustomizeSheet = nav.showHomeCustomizeSheet,
@@ -268,6 +287,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 transient.value = current.copy(isSleepVeilActive = false)
                 true
             }
+            current.editingFolderId != null -> {
+                transient.value = current.copy(editingFolderId = null)
+                true
+            }
             current.showHomeCustomizeSheet -> {
                 transient.value = current.copy(showHomeCustomizeSheet = false)
                 true
@@ -311,6 +334,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             searchQuery = "",
             activeActionApp = null,
             renamingApp = null,
+            editingFolderId = null,
             mindfulPauseApp = null,
             showLockPermissionPrompt = false,
             showHomeCustomizeSheet = false,
@@ -560,7 +584,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 if (entry.componentKey in list) {
                     list.remove(entry.componentKey)
                 } else {
-                    if (list.size >= 8) {
+                    if (list.size >= MAX_HOME_SLOTS) {
                         return@update current
                     }
                     list.add(entry.componentKey)
@@ -568,8 +592,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 current.copy(favoriteKeys = list, hasSeededFavorites = true)
             }
         }
-        if (!currentlyFav && uiState.value.settings.favoriteKeys.size >= 8) {
-            showNotice("Home holds up to 8 favorites.")
+        if (!currentlyFav && uiState.value.settings.favoriteKeys.size >= MAX_HOME_SLOTS) {
+            showNotice("Home holds up to $MAX_HOME_SLOTS items.")
         } else {
             showNotice(if (currentlyFav) "Removed from Home." else "Pinned to Home.")
         }
@@ -588,6 +612,93 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 current.copy(favoriteKeys = list)
             }
         }
+    }
+
+    fun createFolder(name: String, openEditorAfter: Boolean = true) {
+        val cleanName = name.trim().ifEmpty { "Folder" }
+        if (uiState.value.settings.favoriteKeys.size >= MAX_HOME_SLOTS) {
+            showNotice("Home holds up to $MAX_HOME_SLOTS items.")
+            return
+        }
+        val id = "f_${System.currentTimeMillis()}"
+        val folder = HomeFolder(id = id, name = cleanName, appKeys = emptyList())
+        viewModelScope.launch {
+            settingsRepository.update { current ->
+                if (current.favoriteKeys.size >= MAX_HOME_SLOTS) return@update current
+                current.copy(
+                    folders = current.folders + folder,
+                    favoriteKeys = current.favoriteKeys + folder.homeSlotKey,
+                    hasSeededFavorites = true,
+                )
+            }
+            if (openEditorAfter) {
+                transient.value = transient.value.copy(
+                    showHomeCustomizeSheet = false,
+                    editingFolderId = id,
+                )
+            }
+        }
+        showNotice("Folder \"$cleanName\" created.")
+    }
+
+    fun openFolderEditor(folderId: String) {
+        transient.value = transient.value.copy(
+            showHomeCustomizeSheet = false,
+            editingFolderId = folderId,
+        )
+    }
+
+    fun dismissFolderEditor() {
+        transient.value = transient.value.copy(editingFolderId = null)
+    }
+
+    fun renameFolder(folderId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        updateSettings { current ->
+            current.copy(
+                folders = current.folders.map { folder ->
+                    if (folder.id == folderId) folder.copy(name = trimmed) else folder
+                },
+            )
+        }
+    }
+
+    fun toggleAppInFolder(folderId: String, componentKey: String) {
+        updateSettings { current ->
+            current.copy(
+                folders = current.folders.map { folder ->
+                    if (folder.id != folderId) {
+                        folder
+                    } else {
+                        val nextKeys = if (componentKey in folder.appKeys) {
+                            folder.appKeys - componentKey
+                        } else {
+                            folder.appKeys + componentKey
+                        }
+                        folder.copy(appKeys = nextKeys)
+                    }
+                },
+            )
+        }
+    }
+
+    fun deleteFolder(folderId: String) {
+        val slotKey = "${HomeFolder.FOLDER_KEY_PREFIX}$folderId"
+        if (transient.value.editingFolderId == folderId) {
+            transient.value = transient.value.copy(editingFolderId = null)
+        }
+        updateSettings { current ->
+            current.copy(
+                folders = current.folders.filterNot { it.id == folderId },
+                favoriteKeys = current.favoriteKeys - slotKey,
+            )
+        }
+        showNotice("Folder removed.")
+    }
+
+    companion object {
+        const val MAX_HOME_SLOTS = 10
     }
 
     fun toggleHiddenApp(entry: AppEntry) {

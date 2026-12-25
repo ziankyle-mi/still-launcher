@@ -10,15 +10,15 @@ A quiet Android launcher built in Kotlin and Jetpack Compose. Obsidian ground, t
 
 ## Download
 
-Get the signed `v1.0.3` APK (`2.1 MB`, R8-minified) from [Releases](https://github.com/ziankyle-mi/still-launcher/releases/latest).
+Get the signed `v1.0.4` APK (`2.1 MB`, R8-minified) from [Releases](https://github.com/ziankyle-mi/still-launcher/releases/latest).
 
-- `still-launcher-v1.0.3.apk` is the default Play-Protect-clean build. It uses Quiet Standby (OLED blackout until Android auto-locks) for double-tap and opens native Android per-app notification settings in one tap.
-- `still-launcher-v1.0.3-full.apk` adds live Notification Listener (per-app Block, Hide into Quiet Digest, and Snooze) plus Accessibility instant lock. Because Play Protect Enhanced Fraud Protection blocks browser-sideloaded APKs with Notification Listener or Accessibility, install this one over ADB or with Play Protect scan briefly paused.
+- `still-launcher-v1.0.4.apk` is the default Play-Protect-clean build. It uses Quiet Standby (OLED blackout until Android auto-locks) for double-tap and opens native Android per-app notification settings in one tap.
+- `still-launcher-v1.0.4-full.apk` adds live Notification Listener (per-app Block, Hide into Quiet Digest, and Snooze) plus Accessibility instant lock. Because Play Protect Enhanced Fraud Protection blocks browser-sideloaded APKs with Notification Listener or Accessibility, install this one over ADB or with Play Protect scan briefly paused.
 
 ## What it does
 
-- Three clock formats (`Stacked`, `Inline`, and hairline `Analog`), date, offline battery percentage, up to 8 pinned apps, optional local wallpaper with a dark scrim, and a Quiet Geometry backdrop.
-- Hold empty space on Home to customize what stays visible or hidden (clock, date, battery, icons, geometry), switch clock formats, and add or remove Home apps on the spot.
+- Three clock formats (`Stacked`, `Inline`, and hairline `Analog`), date, offline battery percentage, up to 10 ordered Home apps and inline folders (e.g. Social Media, Work), optional local wallpaper with a dark scrim, and a Quiet Geometry backdrop.
+- Hold empty space on Home to customize what stays visible or hidden (clock, date, battery, icons, geometry), switch clock formats, create or reorder folders, and add or remove Home apps on the spot.
 - First-launch 4-step setup guide (replayable anytime under Settings → About).
 - Alphabetical app drawer with a right-edge A to Z scrub rail, floating letter loupe, swipe down from the top to close, and separate Search and Settings buttons.
 - Offline search with prefix and fuzzy matching, launch-count tie-breaking, and optional auto-launch on a single match.

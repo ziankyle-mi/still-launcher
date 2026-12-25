@@ -60,6 +60,7 @@ import com.still.launcher.data.FontScalePreset
 import com.still.launcher.data.GestureAction
 import com.still.launcher.data.GestureSlot
 import com.still.launcher.data.GraphicsQuality
+import com.still.launcher.data.HomeItem
 import com.still.launcher.data.IconStyle
 import com.still.launcher.data.LauncherSettings
 import com.still.launcher.data.NotificationRule
@@ -311,17 +312,54 @@ private fun HomeSettingsPage(
         onCheckedChange = viewModel::setShowHomeIcons,
     )
 
+    var newFolderName by remember { mutableStateOf("") }
     Spacer(modifier = Modifier.height(24.dp))
-    SectionHeader("PINNED FAVORITES (${uiState.favoriteApps.size}/8)")
+    SectionHeader("NEW FOLDER")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicTextField(
+            value = newFolderName,
+            onValueChange = { newFolderName = it },
+            singleLine = true,
+            textStyle = typography.settingSubtitle.copy(color = colors.ink),
+            cursorBrush = SolidColor(colors.accent),
+            modifier = Modifier.weight(1f),
+            decorationBox = { inner ->
+                Box(modifier = Modifier.padding(vertical = 10.dp)) {
+                    if (newFolderName.isEmpty()) {
+                        Text(
+                            text = "e.g. Social Media, Work...",
+                            style = typography.settingSubtitle,
+                            color = colors.inkMuted,
+                        )
+                    }
+                    inner()
+                }
+            },
+        )
+        InlineControl("create") {
+            val name = newFolderName.trim().ifEmpty { "Social Media" }
+            newFolderName = ""
+            viewModel.createFolder(name)
+        }
+    }
+    HairlineDivider()
+
+    Spacer(modifier = Modifier.height(22.dp))
+    SectionHeader("ON HOME (${uiState.homeItems.size}/${LauncherViewModel.MAX_HOME_SLOTS})")
     Spacer(modifier = Modifier.height(8.dp))
-    if (uiState.favoriteApps.isEmpty()) {
+    if (uiState.homeItems.isEmpty()) {
         Text(
-            text = "No pinned apps yet. Pick up to 8 below.",
+            text = "No pinned apps or folders yet. Add up to ${LauncherViewModel.MAX_HOME_SLOTS} below.",
             style = typography.settingSubtitle,
             color = colors.inkMuted,
         )
     } else {
-        uiState.favoriteApps.forEachIndexed { idx, app ->
+        uiState.homeItems.forEachIndexed { idx, item ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -329,19 +367,49 @@ private fun HomeSettingsPage(
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = app.displayLabel,
-                    style = typography.settingTitle,
-                    color = colors.ink,
-                    modifier = Modifier.weight(1f),
-                )
-                if (idx > 0) {
-                    InlineControl("up") { viewModel.moveFavorite(app.componentKey, -1) }
+                when (item) {
+                    is HomeItem.PinnedApp -> {
+                        Text(
+                            text = item.entry.displayLabel,
+                            style = typography.settingTitle,
+                            color = colors.ink,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (idx > 0) {
+                            InlineControl("up") { viewModel.moveFavorite(item.slotKey, -1) }
+                        }
+                        if (idx < uiState.homeItems.lastIndex) {
+                            InlineControl("down") { viewModel.moveFavorite(item.slotKey, 1) }
+                        }
+                        InlineControl("remove", accent = false) { viewModel.toggleFavorite(item.entry) }
+                    }
+
+                    is HomeItem.Folder -> {
+                        StillIcon(
+                            glyph = StillGlyph.FOLDER,
+                            contentDescription = null,
+                            size = 16.dp,
+                            tint = colors.accent,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${item.folder.name} (${item.apps.size})",
+                            style = typography.settingTitle,
+                            color = colors.ink,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { viewModel.openFolderEditor(item.folder.id) },
+                        )
+                        if (idx > 0) {
+                            InlineControl("up") { viewModel.moveFavorite(item.slotKey, -1) }
+                        }
+                        if (idx < uiState.homeItems.lastIndex) {
+                            InlineControl("down") { viewModel.moveFavorite(item.slotKey, 1) }
+                        }
+                        InlineControl("edit") { viewModel.openFolderEditor(item.folder.id) }
+                        InlineControl("remove", accent = false) { viewModel.deleteFolder(item.folder.id) }
+                    }
                 }
-                if (idx < uiState.favoriteApps.lastIndex) {
-                    InlineControl("down") { viewModel.moveFavorite(app.componentKey, 1) }
-                }
-                InlineControl("remove", accent = false) { viewModel.toggleFavorite(app) }
             }
             HairlineDivider()
         }

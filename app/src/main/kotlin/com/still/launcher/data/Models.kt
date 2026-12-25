@@ -124,6 +124,42 @@ enum class GestureSlot(val label: String) {
 
 @Immutable
 @Serializable
+data class HomeFolder(
+    val id: String,
+    val name: String,
+    val appKeys: List<String> = emptyList(),
+) {
+    val homeSlotKey: String
+        get() = "$FOLDER_KEY_PREFIX$id"
+
+    companion object {
+        const val FOLDER_KEY_PREFIX = "folder:"
+
+        fun isFolderKey(key: String): Boolean = key.startsWith(FOLDER_KEY_PREFIX)
+        fun folderIdFromKey(key: String): String? =
+            if (isFolderKey(key)) key.removePrefix(FOLDER_KEY_PREFIX) else null
+    }
+}
+
+sealed interface HomeItem {
+    val slotKey: String
+
+    @Immutable
+    data class PinnedApp(val entry: AppEntry) : HomeItem {
+        override val slotKey: String get() = entry.componentKey
+    }
+
+    @Immutable
+    data class Folder(
+        val folder: HomeFolder,
+        val apps: List<AppEntry>,
+    ) : HomeItem {
+        override val slotKey: String get() = folder.homeSlotKey
+    }
+}
+
+@Immutable
+@Serializable
 data class LauncherSettings(
     val polarity: ThemePolarity = ThemePolarity.OBSIDIAN,
     val accent: AccentPreset = AccentPreset.SAGE,
@@ -140,6 +176,7 @@ data class LauncherSettings(
     val showBattery: Boolean = true,
     val showHomeIcons: Boolean = true,
     val favoriteKeys: List<String> = emptyList(),
+    val folders: List<HomeFolder> = emptyList(),
     val hasSeededFavorites: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
     val showDrawerIcons: Boolean = true,
@@ -188,7 +225,7 @@ data class LauncherSettings(
 @Serializable
 data class StillBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
-    val appVersion: String = "1.0.3",
+    val appVersion: String = "1.0.4",
     val settings: LauncherSettings = LauncherSettings(),
 ) {
     companion object {

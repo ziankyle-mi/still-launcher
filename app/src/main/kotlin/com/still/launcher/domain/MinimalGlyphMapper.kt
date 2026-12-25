@@ -51,6 +51,7 @@ enum class StillGlyph {
     GESTURES,
     FOCUS,
     BELL,
+    FOLDER,
     CLOUD_BACKUP,
     INFO,
     CHECK,
@@ -596,6 +597,16 @@ object MinimalGlyphMapper {
                 lineTo(18.2f, 8.6f)
                 lineTo(15.4f, 5.8f)
                 lineTo(6.4f, 14.8f)
+                close()
+            }
+
+            StillGlyph.FOLDER -> builder.strokePath {
+                moveTo(4f, 7.2f)
+                lineTo(9.4f, 7.2f)
+                lineTo(11.2f, 9.2f)
+                horizontalLineTo(20f)
+                verticalLineTo(17.8f)
+                horizontalLineTo(4f)
                 close()
             }
 

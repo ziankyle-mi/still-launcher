@@ -5,13 +5,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,15 +67,20 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.still.launcher.data.AppEntry
 import com.still.launcher.data.ClockFormat
 import com.still.launcher.data.GestureSlot
+import com.still.launcher.data.HomeItem
+import com.still.launcher.data.IconStyle
 import com.still.launcher.data.LauncherSettings
 import com.still.launcher.data.WallpaperStorage
+import com.still.launcher.domain.StillGlyph
 import com.still.launcher.ui.components.HomeQuietGeometryBackdrop
 import com.still.launcher.ui.components.StillAppRow
+import com.still.launcher.ui.components.StillIcon
 import com.still.launcher.ui.theme.StillEaseOut
 import com.still.launcher.ui.theme.StillTheme
 import java.time.LocalDateTime
@@ -128,10 +141,11 @@ private fun readBatterySnapshot(context: Context, intent: Intent?): BatterySnaps
 fun HomeScreen(
     settings: LauncherSettings,
     wallpaperRevision: Int,
-    favoriteApps: List<AppEntry>,
+    homeItems: List<HomeItem>,
     loadSystemIcon: suspend (String) -> ImageBitmap?,
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
+    onEditFolder: (String) -> Unit,
     onGesture: (GestureSlot) -> Unit,
     onCustomizeHome: () -> Unit,
     onOpenClock: () -> Unit,
@@ -144,6 +158,7 @@ fun HomeScreen(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val battery = rememberBatterySnapshot()
+    var expandedFolderId by remember { mutableStateOf<String?>(null) }
 
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
@@ -294,11 +309,19 @@ fun HomeScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    HomeFavoritesList(
+                    HomeItemsList(
                         settings = settings,
-                        favoriteApps = favoriteApps,
+                        homeItems = homeItems,
+                        expandedFolderId = expandedFolderId,
+                        onToggleFolder = { id ->
+                            expandedFolderId = if (expandedFolderId == id) null else id
+                        },
+                        onEditFolder = onEditFolder,
                         loadSystemIcon = loadSystemIcon,
-                        onAppClick = onAppClick,
+                        onAppClick = { entry ->
+                            expandedFolderId = null
+                            onAppClick(entry)
+                        },
                         onAppLongClick = onAppLongClick,
                     )
                 }
@@ -323,16 +346,24 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                if (favoriteApps.isNotEmpty()) {
+                if (homeItems.isNotEmpty()) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(0.74f),
+                        modifier = Modifier.fillMaxWidth(0.78f),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        HomeFavoritesList(
+                        HomeItemsList(
                             settings = settings,
-                            favoriteApps = favoriteApps,
+                            homeItems = homeItems,
+                            expandedFolderId = expandedFolderId,
+                            onToggleFolder = { id ->
+                                expandedFolderId = if (expandedFolderId == id) null else id
+                            },
+                            onEditFolder = onEditFolder,
                             loadSystemIcon = loadSystemIcon,
-                            onAppClick = onAppClick,
+                            onAppClick = { entry ->
+                                expandedFolderId = null
+                                onAppClick(entry)
+                            },
                             onAppLongClick = onAppLongClick,
                         )
                     }
@@ -351,21 +382,29 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HomeFavoritesList(
+private fun HomeItemsList(
     settings: LauncherSettings,
-    favoriteApps: List<AppEntry>,
+    homeItems: List<HomeItem>,
+    expandedFolderId: String?,
+    onToggleFolder: (String) -> Unit,
+    onEditFolder: (String) -> Unit,
     loadSystemIcon: suspend (String) -> ImageBitmap?,
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
 ) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
     val motion = StillTheme.motion
-    favoriteApps.forEachIndexed { index, app ->
-        val settleProgress = remember(app.componentKey, motion.enableStagger) {
+    val haptic = LocalHapticFeedback.current
+
+    homeItems.forEachIndexed { index, item ->
+        val settleProgress = remember(item.slotKey, motion.enableStagger) {
             Animatable(if (motion.enableStagger) 0f else 1f)
         }
         if (motion.enableStagger) {
-            LaunchedEffect(app.componentKey) {
+            LaunchedEffect(item.slotKey) {
                 delay(index * 24L)
                 settleProgress.animateTo(
                     targetValue = 1f,
@@ -377,28 +416,145 @@ private fun HomeFavoritesList(
             }
         }
 
-        val pausedBadge = if (settings.mindfulPauseSeconds > 0 &&
-            app.componentKey in settings.pausedAppKeys
-        ) {
-            "${settings.mindfulPauseSeconds}S"
-        } else {
-            null
+        val settleModifier = Modifier.graphicsLayer {
+            val p = settleProgress.value
+            alpha = p
+            translationY = (1f - p) * 14f
         }
 
-        StillAppRow(
-            entry = app,
-            iconStyle = settings.iconStyle,
-            showIcon = settings.showHomeIcons,
-            loadSystemIcon = loadSystemIcon,
-            onClick = { onAppClick(app) },
-            onLongClick = { onAppLongClick(app) },
-            badgeLabel = pausedBadge,
-            modifier = Modifier.graphicsLayer {
-                val p = settleProgress.value
-                alpha = p
-                translationY = (1f - p) * 14f
-            },
-        )
+        when (item) {
+            is HomeItem.PinnedApp -> {
+                val app = item.entry
+                val pausedBadge = if (settings.mindfulPauseSeconds > 0 &&
+                    app.componentKey in settings.pausedAppKeys
+                ) {
+                    "${settings.mindfulPauseSeconds}S"
+                } else {
+                    null
+                }
+
+                StillAppRow(
+                    entry = app,
+                    iconStyle = settings.iconStyle,
+                    showIcon = settings.showHomeIcons,
+                    loadSystemIcon = loadSystemIcon,
+                    onClick = { onAppClick(app) },
+                    onLongClick = { onAppLongClick(app) },
+                    badgeLabel = pausedBadge,
+                    modifier = settleModifier,
+                )
+            }
+
+            is HomeItem.Folder -> {
+                val isExpanded = expandedFolderId == item.folder.id
+                val showGlyph = settings.showHomeIcons && settings.iconStyle != IconStyle.TEXT_ONLY
+
+                Column(modifier = settleModifier) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .combinedClickable(
+                                onClick = { onToggleFolder(item.folder.id) },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onEditFolder(item.folder.id)
+                                },
+                            )
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showGlyph) {
+                            StillIcon(
+                                glyph = StillGlyph.FOLDER,
+                                contentDescription = null,
+                                size = 20.dp,
+                                tint = if (isExpanded) colors.accent else colors.ink,
+                            )
+                            Spacer(modifier = Modifier.width(18.dp))
+                        }
+                        Text(
+                            text = item.folder.name,
+                            style = typography.appLabel,
+                            color = if (isExpanded) colors.accent else colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${item.apps.size}",
+                            style = typography.indexLetter,
+                            color = if (isExpanded) colors.accent else colors.inkMuted,
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = isExpanded,
+                        enter = expandVertically(
+                            animationSpec = tween(motion.transitionMs, easing = StillEaseOut),
+                        ) + fadeIn(tween(motion.microMs, easing = StillEaseOut)),
+                        exit = shrinkVertically(
+                            animationSpec = tween(motion.microMs, easing = StillEaseOut),
+                        ) + fadeOut(tween(motion.microMs, easing = StillEaseOut)),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = if (showGlyph) 9.dp else 4.dp,
+                                    top = 2.dp,
+                                    bottom = 8.dp,
+                                )
+                                .height(IntrinsicSize.Min),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(colors.accent.copy(alpha = 0.55f)),
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(max = 260.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                if (item.apps.isEmpty()) {
+                                    Text(
+                                        text = "Empty · hold folder to add apps",
+                                        style = typography.caption,
+                                        color = colors.inkMuted,
+                                        modifier = Modifier
+                                            .clickable { onEditFolder(item.folder.id) }
+                                            .padding(vertical = 10.dp),
+                                    )
+                                } else {
+                                    item.apps.forEach { folderApp ->
+                                        val pausedBadge = if (settings.mindfulPauseSeconds > 0 &&
+                                            folderApp.componentKey in settings.pausedAppKeys
+                                        ) {
+                                            "${settings.mindfulPauseSeconds}S"
+                                        } else {
+                                            null
+                                        }
+                                        StillAppRow(
+                                            entry = folderApp,
+                                            iconStyle = settings.iconStyle,
+                                            showIcon = settings.showHomeIcons,
+                                            loadSystemIcon = loadSystemIcon,
+                                            onClick = { onAppClick(folderApp) },
+                                            onLongClick = { onAppLongClick(folderApp) },
+                                            badgeLabel = pausedBadge,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

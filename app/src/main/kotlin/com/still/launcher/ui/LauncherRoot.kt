@@ -51,6 +51,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.still.launcher.data.ThemePolarity
 import com.still.launcher.ui.components.AppActionSheet
+import com.still.launcher.ui.components.FolderEditorSheet
 import com.still.launcher.ui.components.HomeCustomizeSheet
 import com.still.launcher.ui.components.LockAccessibilityDialog
 import com.still.launcher.ui.components.MindfulPauseDialog
@@ -89,6 +90,7 @@ fun LauncherRoot(
         uiState.destination != LauncherDestination.HOME ||
         uiState.activeActionApp != null ||
         uiState.renamingApp != null ||
+        uiState.editingFolder != null ||
         uiState.mindfulPauseApp != null ||
         uiState.showLockPermissionPrompt ||
         uiState.showHomeCustomizeSheet ||
@@ -192,10 +194,11 @@ fun LauncherRoot(
                         LauncherDestination.HOME -> HomeScreen(
                             settings = settings,
                             wallpaperRevision = uiState.wallpaperRevision,
-                            favoriteApps = uiState.favoriteApps,
+                            homeItems = uiState.homeItems,
                             loadSystemIcon = viewModel::loadSystemIcon,
                             onAppClick = viewModel::requestAppLaunch,
                             onAppLongClick = viewModel::openAppActions,
+                            onEditFolder = viewModel::openFolderEditor,
                             onGesture = viewModel::triggerGesture,
                             onCustomizeHome = viewModel::openHomeCustomize,
                             onOpenClock = viewModel::openClock,
@@ -281,12 +284,12 @@ fun LauncherRoot(
                 }
             }
 
-            // Long-press Home quick customize sheet (clock format, show/remove elements, add/remove apps)
+            // Long-press Home quick customize sheet (clock format, show/remove elements, add/remove apps & folders)
             if (uiState.showHomeCustomizeSheet) {
                 HomeCustomizeSheet(
                     settings = settings,
                     allApps = uiState.allApps,
-                    favoriteApps = uiState.favoriteApps,
+                    homeItems = uiState.homeItems,
                     onSelectClockFormat = viewModel::setClockFormat,
                     onSetShowClock = viewModel::setShowClock,
                     onSetShowDate = viewModel::setShowDate,
@@ -295,8 +298,24 @@ fun LauncherRoot(
                     onSetShowGeometry = viewModel::setShowGeometryBackdrop,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onMoveFavorite = viewModel::moveFavorite,
+                    onCreateFolder = viewModel::createFolder,
+                    onEditFolder = viewModel::openFolderEditor,
+                    onDeleteFolder = viewModel::deleteFolder,
                     onOpenSettings = viewModel::openSettingsFromCustomize,
                     onDismiss = viewModel::dismissHomeCustomize,
+                )
+            }
+
+            // Folder editor sheet (rename, pick apps, delete)
+            uiState.editingFolder?.let { folder ->
+                FolderEditorSheet(
+                    folder = folder,
+                    allApps = uiState.allApps,
+                    hiddenKeys = settings.hiddenAppKeys,
+                    onRename = { newName -> viewModel.renameFolder(folder.id, newName) },
+                    onToggleApp = { appKey -> viewModel.toggleAppInFolder(folder.id, appKey) },
+                    onDelete = { viewModel.deleteFolder(folder.id) },
+                    onDismiss = viewModel::dismissFolderEditor,
                 )
             }
 
