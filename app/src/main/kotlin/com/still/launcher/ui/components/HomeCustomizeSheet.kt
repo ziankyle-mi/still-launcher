@@ -58,6 +58,7 @@ fun HomeCustomizeSheet(
     onSetShowDate: (Boolean) -> Unit,
     onSetShowBattery: (Boolean) -> Unit,
     onSetShowHomeIcons: (Boolean) -> Unit,
+    onSetShowNotificationDots: (Boolean) -> Unit,
     onSetShowGeometry: (Boolean) -> Unit,
     onToggleFavorite: (AppEntry) -> Unit,
     onMoveFavorite: (String, Int) -> Unit,
@@ -190,6 +191,8 @@ fun HomeCustomizeSheet(
                     HomeElementToggleRow("Battery", settings.showBattery, onSetShowBattery)
                     HorizontalDivider(thickness = 1.dp, color = colors.hairline)
                     HomeElementToggleRow("App icons", settings.showHomeIcons, onSetShowHomeIcons)
+                    HorizontalDivider(thickness = 1.dp, color = colors.hairline)
+                    HomeElementToggleRow("Notification dots", settings.showNotificationDots, onSetShowNotificationDots)
                     HorizontalDivider(thickness = 1.dp, color = colors.hairline)
                     HomeElementToggleRow("Quiet geometry", settings.showGeometryBackdrop, onSetShowGeometry)
                 } else {

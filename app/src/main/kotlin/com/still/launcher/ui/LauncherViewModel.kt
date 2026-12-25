@@ -28,6 +28,8 @@ import com.still.launcher.data.SettingsRepository
 import com.still.launcher.data.ThemePolarity
 import com.still.launcher.data.WallpaperStorage
 import com.still.launcher.domain.AppSearchMatcher
+import com.still.launcher.domain.QuickSearchUtility
+import com.still.launcher.domain.SearchUtilityResolver
 import com.still.launcher.util.NotificationFilterEngine
 import com.still.launcher.util.StillLockAccessibilityService
 import com.still.launcher.util.StillNotificationListenerService
@@ -74,6 +76,7 @@ data class LauncherUiState(
     val drawerSections: List<AppSection> = emptyList(),
     val searchQuery: String = "",
     val searchResults: List<AppEntry> = emptyList(),
+    val searchUtilities: List<QuickSearchUtility> = emptyList(),
     val destination: LauncherDestination = LauncherDestination.HOME,
     val settingsPage: SettingsPage = SettingsPage.ROOT,
     val activeActionApp: AppEntry? = null,
@@ -88,6 +91,7 @@ data class LauncherUiState(
     val isLockServiceEnabled: Boolean = false,
     val isNotificationAccessGranted: Boolean = false,
     val quietDigest: List<CaughtNotification> = emptyList(),
+    val unreadPackages: Set<String> = emptySet(),
     val wallpaperRevision: Int = 0,
 ) {
     val showOnboarding: Boolean
@@ -133,7 +137,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         settingsRepository.settingsFlow,
         transient,
         NotificationFilterEngine.quietDigest,
-    ) { rawApps, settings, nav, digest ->
+        NotificationFilterEngine.unreadPackages,
+    ) { rawApps, settings, nav, digest, unreadPkgs ->
         val decoratedApps = rawApps.map { entry ->
             val custom = settings.customLabels[entry.componentKey]
             if (custom != null) entry.copy(customLabel = custom) else entry
@@ -180,6 +185,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             hiddenKeys = effectiveHidden,
             launchCounts = settings.launchCounts,
         )
+        val searchUtilities = SearchUtilityResolver.resolve(nav.searchQuery)
 
         LauncherUiState(
             settings = settings,
@@ -192,6 +198,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             drawerSections = sections,
             searchQuery = nav.searchQuery,
             searchResults = searchResults,
+            searchUtilities = searchUtilities,
             destination = nav.destination,
             settingsPage = nav.settingsPage,
             activeActionApp = nav.activeActionApp?.let { byKey[it.componentKey] ?: it },
@@ -206,6 +213,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             isLockServiceEnabled = nav.isLockServiceEnabled,
             isNotificationAccessGranted = nav.isNotificationAccessGranted,
             quietDigest = digest,
+            unreadPackages = if (settings.showNotificationDots && BuildConfig.HAS_NOTIFICATION_LISTENER) {
+                unreadPkgs
+            } else {
+                emptySet()
+            },
             wallpaperRevision = nav.wallpaperRevision,
         )
     }.stateIn(
@@ -389,6 +401,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         transient.value = transient.value.copy(searchQuery = query)
         val state = uiState.value
         if (state.settings.autoLaunchSingleMatch && query.trim().length >= 2) {
+            val utilities = SearchUtilityResolver.resolve(query)
+            val hasDirectUtility = utilities.any {
+                it is QuickSearchUtility.Calculation || it is QuickSearchUtility.DialNumber
+            }
+            if (hasDirectUtility) return
             val matches = AppSearchMatcher.filterAndRank(
                 apps = state.allApps,
                 query = query,
@@ -402,8 +419,51 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun launchTopSearchMatch() {
-        val top = uiState.value.searchResults.firstOrNull() ?: return
-        requestAppLaunch(top)
+        val state = uiState.value
+        val directUtility = state.searchUtilities.firstOrNull {
+            it is QuickSearchUtility.Calculation || it is QuickSearchUtility.DialNumber
+        }
+        val topApp = state.searchResults.firstOrNull()
+        when {
+            directUtility != null -> executeSearchUtility(directUtility)
+            topApp != null -> requestAppLaunch(topApp)
+            state.searchUtilities.isNotEmpty() -> executeSearchUtility(state.searchUtilities.first())
+        }
+    }
+
+    fun executeSearchUtility(utility: QuickSearchUtility) {
+        when (utility) {
+            is QuickSearchUtility.Calculation -> {
+                val copied = SystemActions.copyToClipboard(
+                    context = getApplication(),
+                    label = "still. calculation",
+                    text = utility.result,
+                )
+                showNotice(if (copied) "Copied ${utility.result}." else "= ${utility.result}")
+            }
+
+            is QuickSearchUtility.DialNumber -> {
+                val opened = SystemActions.dialNumber(getApplication(), utility.dialUri)
+                if (opened) {
+                    transient.value = transient.value.copy(
+                        destination = LauncherDestination.HOME,
+                        searchQuery = "",
+                    )
+                } else {
+                    showNotice("Could not open dialer.")
+                }
+            }
+
+            is QuickSearchUtility.SettingsShortcut -> {
+                val page = runCatching { SettingsPage.valueOf(utility.targetKey) }
+                    .getOrDefault(SettingsPage.ROOT)
+                transient.value = transient.value.copy(
+                    destination = LauncherDestination.SETTINGS,
+                    settingsPage = page,
+                    searchQuery = "",
+                )
+            }
+        }
     }
 
     fun requestAppLaunch(entry: AppEntry, bypassFocusBlock: Boolean = false) {
@@ -817,6 +877,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setShowDate(show: Boolean) = updateSettings { it.copy(showDate = show) }
     fun setShowBattery(show: Boolean) = updateSettings { it.copy(showBattery = show) }
     fun setShowHomeIcons(show: Boolean) = updateSettings { it.copy(showHomeIcons = show) }
+    fun setShowNotificationDots(show: Boolean) = updateSettings { it.copy(showNotificationDots = show) }
+    fun resetCustomLabel(componentKey: String) {
+        updateSettings { it.copy(customLabels = it.customLabels - componentKey) }
+        showNotice("Label reset.")
+    }
     fun setShowDrawerIcons(show: Boolean) = updateSettings { it.copy(showDrawerIcons = show) }
     fun setShowAlphabetIndex(show: Boolean) = updateSettings { it.copy(showAlphabetIndex = show) }
     fun setAutoOpenKeyboardOnDrawer(auto: Boolean) = updateSettings { it.copy(autoOpenKeyboardOnDrawer = auto) }

@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -142,6 +143,7 @@ fun HomeScreen(
     settings: LauncherSettings,
     wallpaperRevision: Int,
     homeItems: List<HomeItem>,
+    unreadPackages: Set<String>,
     loadSystemIcon: suspend (String) -> ImageBitmap?,
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
@@ -312,6 +314,7 @@ fun HomeScreen(
                     HomeItemsList(
                         settings = settings,
                         homeItems = homeItems,
+                        unreadPackages = unreadPackages,
                         expandedFolderId = expandedFolderId,
                         onToggleFolder = { id ->
                             expandedFolderId = if (expandedFolderId == id) null else id
@@ -354,6 +357,7 @@ fun HomeScreen(
                         HomeItemsList(
                             settings = settings,
                             homeItems = homeItems,
+                            unreadPackages = unreadPackages,
                             expandedFolderId = expandedFolderId,
                             onToggleFolder = { id ->
                                 expandedFolderId = if (expandedFolderId == id) null else id
@@ -387,6 +391,7 @@ fun HomeScreen(
 private fun HomeItemsList(
     settings: LauncherSettings,
     homeItems: List<HomeItem>,
+    unreadPackages: Set<String>,
     expandedFolderId: String?,
     onToggleFolder: (String) -> Unit,
     onEditFolder: (String) -> Unit,
@@ -441,6 +446,7 @@ private fun HomeItemsList(
                     onClick = { onAppClick(app) },
                     onLongClick = { onAppLongClick(app) },
                     badgeLabel = pausedBadge,
+                    hasNotificationDot = settings.showNotificationDots && app.packageName in unreadPackages,
                     modifier = settleModifier,
                 )
             }
@@ -448,6 +454,8 @@ private fun HomeItemsList(
             is HomeItem.Folder -> {
                 val isExpanded = expandedFolderId == item.folder.id
                 val showGlyph = settings.showHomeIcons && settings.iconStyle != IconStyle.TEXT_ONLY
+                val folderHasUnread = settings.showNotificationDots &&
+                    item.apps.any { it.packageName in unreadPackages }
 
                 Column(modifier = settleModifier) {
                     Row(
@@ -481,6 +489,15 @@ private fun HomeItemsList(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        if (folderHasUnread && !isExpanded) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accent),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
                         Text(
                             text = "${item.apps.size}",
                             style = typography.indexLetter,
@@ -546,6 +563,8 @@ private fun HomeItemsList(
                                             onClick = { onAppClick(folderApp) },
                                             onLongClick = { onAppLongClick(folderApp) },
                                             badgeLabel = pausedBadge,
+                                            hasNotificationDot = settings.showNotificationDots &&
+                                                folderApp.packageName in unreadPackages,
                                         )
                                     }
                                 }

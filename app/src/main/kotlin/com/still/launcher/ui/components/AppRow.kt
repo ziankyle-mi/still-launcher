@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,6 +65,7 @@ fun StillAppRow(
     trailingArrow: Boolean = false,
     horizontalPadding: Dp = 0.dp,
     badgeLabel: String? = null,
+    hasNotificationDot: Boolean = false,
 ) {
     val colors = StillTheme.colors
     val typography = StillTheme.typography
@@ -97,7 +99,13 @@ fun StillAppRow(
             }
             .clip(RoundedCornerShape(8.dp))
             .background(rowBg)
-            .semantics { contentDescription = entry.displayLabel }
+            .semantics {
+                contentDescription = if (hasNotificationDot) {
+                    "${entry.displayLabel}, unread notification"
+                } else {
+                    entry.displayLabel
+                }
+            }
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -128,6 +136,16 @@ fun StillAppRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+
+        if (hasNotificationDot) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(colors.accent),
+            )
+        }
 
         if (!badgeLabel.isNullOrBlank()) {
             Spacer(modifier = Modifier.width(8.dp))

@@ -44,6 +44,17 @@ object NotificationFilterEngine {
     private val _quietDigest = MutableStateFlow<List<CaughtNotification>>(emptyList())
     val quietDigest: StateFlow<List<CaughtNotification>> = _quietDigest.asStateFlow()
 
+    private val _unreadPackages = MutableStateFlow<Set<String>>(emptySet())
+    val unreadPackages: StateFlow<Set<String>> = _unreadPackages.asStateFlow()
+
+    fun updateUnreadPackages(packages: Set<String>) {
+        _unreadPackages.value = packages
+    }
+
+    fun clearUnreadPackages() {
+        _unreadPackages.value = emptySet()
+    }
+
     fun effectiveRuleFor(packageName: String): NotificationRule {
         val explicit = rulesByPackage[packageName]
         if (explicit != null && explicit != NotificationRule.ALLOW) return explicit
@@ -74,6 +85,21 @@ object NotificationFilterEngine {
  */
 class StillNotificationListenerService : NotificationListenerService() {
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        syncUnreadDots()
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        NotificationFilterEngine.clearUnreadPackages()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        super.onNotificationRemoved(sbn)
+        syncUnreadDots()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val posted = sbn ?: return
         val pkg = posted.packageName ?: return
@@ -91,7 +117,10 @@ class StillNotificationListenerService : NotificationListenerService() {
         }
 
         val rule = NotificationFilterEngine.effectiveRuleFor(pkg)
-        if (rule == NotificationRule.ALLOW) return
+        if (rule == NotificationRule.ALLOW) {
+            syncUnreadDots()
+            return
+        }
 
         when (rule) {
             NotificationRule.BLOCK -> {
@@ -129,6 +158,32 @@ class StillNotificationListenerService : NotificationListenerService() {
 
             NotificationRule.ALLOW -> Unit
         }
+        syncUnreadDots()
+    }
+
+    private fun syncUnreadDots() {
+        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        val packages = active
+            .asSequence()
+            .filter { sbn ->
+                val pkg = sbn.packageName
+                val notif = sbn.notification
+                val flags = notif?.flags ?: 0
+                val isGroupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
+                val isForeground = (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
+                val cat = notif?.category
+                pkg != null &&
+                    pkg != packageName &&
+                    !sbn.isOngoing &&
+                    !isGroupSummary &&
+                    !isForeground &&
+                    cat != Notification.CATEGORY_TRANSPORT &&
+                    cat != Notification.CATEGORY_NAVIGATION &&
+                    NotificationFilterEngine.effectiveRuleFor(pkg) == NotificationRule.ALLOW
+            }
+            .mapNotNull { it.packageName }
+            .toSet()
+        NotificationFilterEngine.updateUnreadPackages(packages)
     }
 
     companion object {

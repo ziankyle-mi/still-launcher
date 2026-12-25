@@ -175,6 +175,7 @@ data class LauncherSettings(
     val showDate: Boolean = true,
     val showBattery: Boolean = true,
     val showHomeIcons: Boolean = true,
+    val showNotificationDots: Boolean = true,
     val favoriteKeys: List<String> = emptyList(),
     val folders: List<HomeFolder> = emptyList(),
     val hasSeededFavorites: Boolean = false,
@@ -225,7 +226,7 @@ data class LauncherSettings(
 @Serializable
 data class StillBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
-    val appVersion: String = "1.0.4",
+    val appVersion: String = "1.0.5",
     val settings: LauncherSettings = LauncherSettings(),
 ) {
     companion object {

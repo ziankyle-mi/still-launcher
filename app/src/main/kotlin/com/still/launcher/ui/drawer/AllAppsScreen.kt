@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 fun AllAppsScreen(
     settings: LauncherSettings,
     sections: List<AppSection>,
+    unreadPackages: Set<String>,
     loadSystemIcon: suspend (String) -> ImageBitmap?,
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
@@ -309,6 +310,7 @@ fun AllAppsScreen(
                                 onClick = { onAppClick(app) },
                                 onLongClick = { onAppLongClick(app) },
                                 badgeLabel = badge,
+                                hasNotificationDot = settings.showNotificationDots && app.packageName in unreadPackages,
                             )
                         }
                     }

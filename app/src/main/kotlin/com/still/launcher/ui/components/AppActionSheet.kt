@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,7 +37,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.still.launcher.data.AppEntry
@@ -91,7 +99,11 @@ fun AppActionSheet(
                 color = colors.ink,
             )
             Text(
-                text = entry.packageName,
+                text = if (entry.customLabel != null) {
+                    "Original: ${entry.rawLabel}  ·  ${entry.packageName}"
+                } else {
+                    entry.packageName
+                },
                 style = typography.caption,
                 color = colors.inkMuted,
             )
@@ -185,7 +197,15 @@ fun RenameAppDialog(
 ) {
     val colors = StillTheme.colors
     val typography = StillTheme.typography
-    var text by remember(entry.componentKey) { mutableStateOf(entry.displayLabel) }
+    val focusRequester = remember { FocusRequester() }
+    var fieldValue by remember(entry.componentKey) {
+        val initial = entry.displayLabel
+        mutableStateOf(TextFieldValue(text = initial, selection = TextRange(initial.length)))
+    }
+
+    LaunchedEffect(entry.componentKey) {
+        focusRequester.requestFocus()
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -197,64 +217,95 @@ fun RenameAppDialog(
                 .padding(22.dp),
         ) {
             Text(
-                text = "Rename app",
-                style = typography.settingTitle,
-                color = colors.ink,
+                text = "RENAME APP",
+                style = typography.sectionLabel,
+                color = colors.accent,
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "Original: ${entry.rawLabel}",
                 style = typography.caption,
                 color = colors.inkMuted,
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             BasicTextField(
-                value = text,
-                onValueChange = { text = it },
+                value = fieldValue,
+                onValueChange = { fieldValue = it },
                 singleLine = true,
                 textStyle = typography.appLabel.copy(color = colors.ink),
                 cursorBrush = SolidColor(colors.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSave(fieldValue.text) }),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.background)
-                    .border(1.dp, colors.hairline, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .focusRequester(focusRequester)
+                    .padding(vertical = 8.dp),
+                decorationBox = { inner ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Box(modifier = Modifier.padding(bottom = 8.dp)) {
+                            if (fieldValue.text.isEmpty()) {
+                                Text(
+                                    text = entry.rawLabel,
+                                    style = typography.appLabel,
+                                    color = colors.inkMuted,
+                                )
+                            }
+                            inner()
+                        }
+                        HorizontalDivider(thickness = 1.dp, color = colors.accent.copy(alpha = 0.7f))
+                    }
+                },
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (entry.customLabel != null) {
-                    Text(
-                        text = "Reset",
-                        style = typography.settingSubtitle,
-                        color = colors.inkMuted,
+                    Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clickable { onSave("") }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "RESET",
+                            style = typography.sectionLabel,
+                            color = colors.inkMuted,
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "CANCEL",
+                        style = typography.sectionLabel,
+                        color = colors.inkMuted,
                     )
                 }
-                Text(
-                    text = "Cancel",
-                    style = typography.settingSubtitle,
-                    color = colors.inkMuted,
+                Spacer(modifier = Modifier.width(4.dp))
+                Box(
                     modifier = Modifier
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Save",
-                    style = typography.settingSubtitle,
-                    color = colors.accent,
-                    modifier = Modifier
-                        .clickable { onSave(text) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+                        .minimumInteractiveComponentSize()
+                        .clickable { onSave(fieldValue.text) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "SAVE",
+                        style = typography.sectionLabel,
+                        color = colors.accent,
+                    )
+                }
             }
         }
     }

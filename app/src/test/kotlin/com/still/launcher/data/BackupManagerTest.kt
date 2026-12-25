@@ -19,6 +19,7 @@ class BackupManagerTest {
             use24HourClock = true,
             clockFormat = ClockFormat.ANALOG,
             showHomeIcons = false,
+            showNotificationDots = false,
             favoriteKeys = listOf("com.a/Main/0", "folder:social", "com.b/Main/0"),
             folders = listOf(
                 HomeFolder(

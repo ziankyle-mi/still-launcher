@@ -102,7 +102,7 @@ fun SettingsSubScreenHost(
             when (page) {
                 SettingsPage.APPEARANCE -> AppearancePage(uiState.settings, viewModel)
                 SettingsPage.HOME -> HomeSettingsPage(uiState, viewModel)
-                SettingsPage.DRAWER -> DrawerSettingsPage(uiState.settings, viewModel)
+                SettingsPage.DRAWER -> DrawerSettingsPage(uiState, viewModel)
                 SettingsPage.GESTURES -> GesturesSettingsPage(uiState, viewModel)
                 SettingsPage.FOCUS -> FocusSettingsPage(uiState, viewModel)
                 SettingsPage.NOTIFICATIONS -> NotificationsSettingsPage(uiState, viewModel)
@@ -311,6 +311,17 @@ private fun HomeSettingsPage(
         checked = settings.showHomeIcons,
         onCheckedChange = viewModel::setShowHomeIcons,
     )
+    HairlineDivider()
+    ToggleSettingRow(
+        title = "Notification dots",
+        subtitle = if (BuildConfig.HAS_NOTIFICATION_LISTENER) {
+            "Quiet Sage dot beside apps and folders with unread alerts"
+        } else {
+            "Quiet Sage dot (requires notification access in the full APK)"
+        },
+        checked = settings.showNotificationDots,
+        onCheckedChange = viewModel::setShowNotificationDots,
+    )
 
     var newFolderName by remember { mutableStateOf("") }
     Spacer(modifier = Modifier.height(24.dp))
@@ -449,9 +460,13 @@ private fun HomeSettingsPage(
 
 @Composable
 private fun DrawerSettingsPage(
-    settings: LauncherSettings,
+    uiState: LauncherUiState,
     viewModel: LauncherViewModel,
 ) {
+    val settings = uiState.settings
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+
     ToggleSettingRow(
         title = "Show app icons",
         subtitle = "Show logo beside each drawer app, or off for text-only",
@@ -479,6 +494,52 @@ private fun DrawerSettingsPage(
         checked = settings.autoLaunchSingleMatch,
         onCheckedChange = viewModel::setAutoLaunchSingleMatch,
     )
+
+    Spacer(modifier = Modifier.height(24.dp))
+    val renamedApps = remember(uiState.allApps, settings.customLabels) {
+        uiState.allApps.filter { it.customLabel != null }
+    }
+    SectionHeader("RENAMED APPS (${renamedApps.size})")
+    Spacer(modifier = Modifier.height(6.dp))
+    if (renamedApps.isEmpty()) {
+        Text(
+            text = "Hold any app on Home, Drawer, or Search and pick Rename label to set a custom name.",
+            style = typography.caption,
+            color = colors.inkMuted,
+        )
+    } else {
+        renamedApps.forEach { app ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = app.displayLabel,
+                        style = typography.settingTitle,
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Original: ${app.rawLabel}",
+                        style = typography.caption,
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                InlineControl("rename") { viewModel.openRenameDialog(app) }
+                InlineControl("reset", accent = false) {
+                    viewModel.resetCustomLabel(app.componentKey)
+                }
+            }
+            HairlineDivider()
+        }
+    }
 }
 
 @Composable
@@ -771,12 +832,19 @@ private fun NotificationsSettingsPage(
         ActionButtonRow(
             title = "Notification access",
             subtitle = if (uiState.isNotificationAccessGranted) {
-                "Enabled. Block, hide, and snooze rules run locally on-device."
+                "Enabled. Sage dots and block, hide, or snooze rules run locally."
             } else {
-                "Grant notification access so still. can block, hide, or snooze alerts."
+                "Grant notification access for quiet Sage dots and live alert rules."
             },
             actionLabel = if (uiState.isNotificationAccessGranted) "active" else "enable",
             onClick = viewModel::openNotificationAccessSettings,
+        )
+        HairlineDivider()
+        ToggleSettingRow(
+            title = "Notification dots",
+            subtitle = "Show a minimal Sage dot beside apps and folders with unread alerts",
+            checked = settings.showNotificationDots,
+            onCheckedChange = viewModel::setShowNotificationDots,
         )
         HairlineDivider()
         ToggleSettingRow(
@@ -951,7 +1019,7 @@ private fun NotificationsSettingsPage(
         }
     } else {
         Text(
-            text = "This Play-Protect-clean build controls app alerts through Android's native settings. For automatic live block, hide, and snooze inside still., install the full APK from Releases.",
+            text = "This Play-Protect-clean build controls app alerts through Android's native settings. For quiet Sage notification dots and automatic block, hide, and snooze inside still., install the full APK from Releases.",
             style = typography.caption,
             color = colors.inkMuted,
         )

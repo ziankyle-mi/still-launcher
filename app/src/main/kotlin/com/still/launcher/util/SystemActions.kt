@@ -1,6 +1,8 @@
 package com.still.launcher.util
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherActivityInfo
@@ -162,5 +164,25 @@ object SystemActions {
             }.getOrDefault(false)
             if (opened) return
         }
+    }
+
+    fun dialNumber(context: Context, dialUri: String): Boolean {
+        val intent = Intent(Intent.ACTION_DIAL).apply {
+            data = Uri.parse(dialUri)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun copyToClipboard(context: Context, label: String, text: String): Boolean {
+        return runCatching {
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return false
+            manager.setPrimaryClip(ClipData.newPlainText(label, text))
+            true
+        }.getOrDefault(false)
     }
 }
