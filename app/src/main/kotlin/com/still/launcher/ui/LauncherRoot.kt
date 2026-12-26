@@ -229,14 +229,10 @@ fun LauncherRoot(
 
                             LauncherDestination.SEARCH -> SearchScreen(
                                 settings = settings,
-                                query = uiState.searchQuery,
-                                results = uiState.searchResults,
-                                utilities = uiState.searchUtilities,
+                                apps = uiState.allApps,
                                 unreadPackages = uiState.unreadPackages,
                                 hasBottomNotice = hasBottomNotice,
                                 loadSystemIcon = viewModel::loadSystemIcon,
-                                onQueryChange = viewModel::updateSearchQuery,
-                                onSubmitSearch = viewModel::launchTopSearchMatch,
                                 onUtilityClick = viewModel::executeSearchUtility,
                                 onAppClick = viewModel::requestAppLaunch,
                                 onAppLongClick = viewModel::openAppActions,

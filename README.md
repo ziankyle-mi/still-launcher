@@ -10,10 +10,16 @@ A quiet Android launcher built in Kotlin and Jetpack Compose. Obsidian ground, t
 
 ## Download
 
-Get the signed `v1.0.4` APK (`2.1 MB`, R8-minified) from [Releases](https://github.com/ziankyle-mi/still-launcher/releases/latest).
+Download [the latest signed APK](https://github.com/ziankyle-mi/still-launcher/releases/latest). If you have v1.0.7, install the same edition over it to keep your settings. For v1.0.6 or earlier, export your settings under **Backup & Restore** before uninstalling, then import them after installation. The signing key changed in v1.0.7.
 
-- `still-launcher-v1.0.4.apk` is the default Play-Protect-clean build. It uses Quiet Standby (OLED blackout until Android auto-locks) for double-tap and opens native Android per-app notification settings in one tap.
-- `still-launcher-v1.0.4-full.apk` adds live Notification Listener (per-app Block, Hide into Quiet Digest, and Snooze) plus Accessibility instant lock. Because Play Protect Enhanced Fraud Protection blocks browser-sideloaded APKs with Notification Listener or Accessibility, install this one over ADB or with Play Protect scan briefly paused.
+- **Standard** (`still-launcher-v1.0.8.apk`) includes Quiet Standby and shortcuts to Android notification settings.
+- **Full** (`still-launcher-v1.0.8-full.apk`) adds live notification filtering, Quiet Digest, snooze and accessibility lock.
+
+Watch the 15-second preview in [vertical](https://github.com/ziankyle-mi/still-launcher/releases/download/v1.0.8/still-v1.0.8-vertical.mp4) or [widescreen](https://github.com/ziankyle-mi/still-launcher/releases/download/v1.0.8/still-v1.0.8-widescreen.mp4).
+
+## Search calculator
+
+Swipe up, tap the magnifying glass and type `24x15`, `24×15` or `24*15`. The result appears as `= 360`. Tap the result or press the keyboard search key to copy it. Try `15% of 800`, `sqrt(144)` or `(1200 + 350) / 4`. Calculations run offline.
 
 ## What it does
 

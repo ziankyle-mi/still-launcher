@@ -92,8 +92,9 @@ object SearchUtilityResolver {
     }
 
     fun evaluateMath(raw: String): String? {
-        val trimmed = raw.trim()
-        if (trimmed.length < 3) return null
+        val trimmed = raw.trim().removePrefix("=").removeSuffix("=").trim()
+            .replace('−', '-')
+        if (trimmed.length < 2 || trimmed.length > 256) return null
 
         // Support natural percentage phrasing: "15% of 800"
         val pctOfRegex = Regex("""^(-?\d+(?:\.\d+)?)\s*%\s*of\s*(-?\d+(?:\.\d+)?)$""", RegexOption.IGNORE_CASE)
@@ -106,9 +107,10 @@ object SearchUtilityResolver {
 
         // Normalize typographic symbols
         val normalized = trimmed
+            .replace('x', '*', ignoreCase = true)
             .replace('×', '*')
             .replace('÷', '/')
-            .replace(" ", "")
+            .filterNot { it.isWhitespace() }
 
         // Must contain at least one operator or sqrt() so plain numbers/dates don't trigger calculator
         val hasOperator = normalized.any { it in charArrayOf('+', '-', '*', '/', '^', '%') } ||
@@ -116,8 +118,9 @@ object SearchUtilityResolver {
         if (!hasOperator) return null
 
         // Avoid treating phone numbers like "0917-123-4567" or "+63 917..." as subtraction
-        if (trimmed.startsWith("+") && trimmed.count { it.isDigit() } >= 7) return null
-        if (Regex("""^\d{3,4}-\d{3,4}(-\d{3,4})?$""").matches(normalized)) return null
+        if (resolvePhoneNumber(trimmed) != null &&
+            (trimmed.startsWith("+") || Regex("""\d{3,4}-\d{3,4}(-\d{3,4})?""").matches(trimmed))
+        ) return null
 
         val parser = MathParser(normalized)
         val value = runCatching { parser.parse() }.getOrNull() ?: return null

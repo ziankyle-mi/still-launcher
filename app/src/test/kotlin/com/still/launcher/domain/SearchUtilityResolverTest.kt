@@ -19,6 +19,28 @@ class SearchUtilityResolverTest {
     }
 
     @Test
+    fun keyboardMultiplicationKeepsTheTypedExpressionAndReturnsACopyableAnswer() {
+        for (query in listOf("24x15", "24 X 15", "24×15", "24*15", "24x15=", "=24x15", "24 × 15")) {
+            assertEquals(
+                listOf(QuickSearchUtility.Calculation(query, "360")),
+                SearchUtilityResolver.resolve(query),
+            )
+        }
+    }
+
+    @Test
+    fun handlesCommonKeyboardVariantsWithoutInterpretingAppNamesOrDialStringsAsMath() {
+        assertEquals("50", SearchUtilityResolver.evaluateMath("150−100"))
+        assertEquals("100", SearchUtilityResolver.evaluateMath("200-100"))
+        assertEquals("9", SearchUtilityResolver.evaluateMath("1+2x4"))
+        assertEquals("0.05", SearchUtilityResolver.evaluateMath("5%"))
+        assertEquals("120", SearchUtilityResolver.evaluateMath("15% of 800="))
+        for (text in listOf("24x", "x", "XBox", "2xDrive", "555-1234", "0917-123-4567", "24x15/0")) {
+            assertNull(text, SearchUtilityResolver.evaluateMath(text))
+        }
+    }
+
+    @Test
     fun ignoresInvalidMathPlainNumbersAndDivisionByZero() {
         assertNull(SearchUtilityResolver.evaluateMath("2026"))
         assertNull(SearchUtilityResolver.evaluateMath("10 / 0"))

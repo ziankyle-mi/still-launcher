@@ -30,7 +30,6 @@ import com.still.launcher.data.ThemePolarity
 import com.still.launcher.data.WallpaperStorage
 import com.still.launcher.domain.AppSearchMatcher
 import com.still.launcher.domain.QuickSearchUtility
-import com.still.launcher.domain.SearchUtilityResolver
 import com.still.launcher.util.NotificationFilterEngine
 import com.still.launcher.util.StillLockAccessibilityService
 import com.still.launcher.util.StillNotificationListenerService
@@ -75,9 +74,6 @@ data class LauncherUiState(
     val favoriteApps: List<AppEntry> = emptyList(),
     val homeItems: List<HomeItem> = emptyList(),
     val drawerSections: List<AppSection> = emptyList(),
-    val searchQuery: String = "",
-    val searchResults: List<AppEntry> = emptyList(),
-    val searchUtilities: List<QuickSearchUtility> = emptyList(),
     val destination: LauncherDestination = LauncherDestination.HOME,
     val settingsPage: SettingsPage = SettingsPage.ROOT,
     val activeActionApp: AppEntry? = null,
@@ -101,7 +97,6 @@ data class LauncherUiState(
 }
 
 private data class TransientState(
-    val searchQuery: String = "",
     val destination: LauncherDestination = LauncherDestination.HOME,
     val settingsPage: SettingsPage = SettingsPage.ROOT,
     val isOnboardingReplayActive: Boolean = false,
@@ -182,13 +177,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             apps = decoratedApps,
             hiddenKeys = effectiveHidden,
         )
-        val searchResults = AppSearchMatcher.filterAndRank(
-            apps = decoratedApps,
-            query = nav.searchQuery,
-            hiddenKeys = effectiveHidden,
-            launchCounts = settings.launchCounts,
-        )
-        val searchUtilities = SearchUtilityResolver.resolve(nav.searchQuery)
 
         LauncherUiState(
             settings = settings,
@@ -199,9 +187,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             favoriteApps = favorites,
             homeItems = homeItems,
             drawerSections = sections,
-            searchQuery = nav.searchQuery,
-            searchResults = searchResults,
-            searchUtilities = searchUtilities,
             destination = nav.destination,
             settingsPage = nav.settingsPage,
             activeActionApp = nav.activeActionApp?.let { byKey[it.componentKey] ?: it },
@@ -267,7 +252,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         transient.value = transient.value.copy(
             destination = destination,
             settingsPage = if (destination == LauncherDestination.SETTINGS) SettingsPage.ROOT else transient.value.settingsPage,
-            searchQuery = if (destination == LauncherDestination.SEARCH) transient.value.searchQuery else "",
             activeActionApp = null,
         )
     }
@@ -334,7 +318,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             current.destination != LauncherDestination.HOME -> {
                 transient.value = current.copy(
                     destination = LauncherDestination.HOME,
-                    searchQuery = "",
                     settingsPage = SettingsPage.ROOT,
                 )
                 true
@@ -347,7 +330,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         transient.value = transient.value.copy(
             destination = LauncherDestination.HOME,
             settingsPage = SettingsPage.ROOT,
-            searchQuery = "",
             activeActionApp = null,
             renamingApp = null,
             editingFolderId = null,
@@ -401,40 +383,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    fun updateSearchQuery(query: String) {
-        transient.value = transient.value.copy(searchQuery = query)
-        val state = uiState.value
-        if (state.settings.autoLaunchSingleMatch && query.trim().length >= 2) {
-            val utilities = SearchUtilityResolver.resolve(query)
-            val hasDirectUtility = utilities.any {
-                it is QuickSearchUtility.Calculation || it is QuickSearchUtility.DialNumber
-            }
-            if (hasDirectUtility) return
-            val matches = AppSearchMatcher.filterAndRank(
-                apps = state.allApps,
-                query = query,
-                hiddenKeys = state.settings.effectiveHiddenKeys,
-                launchCounts = state.settings.launchCounts,
-            )
-            if (matches.size == 1) {
-                requestAppLaunch(matches.first())
-            }
-        }
-    }
-
-    fun launchTopSearchMatch() {
-        val state = uiState.value
-        val directUtility = state.searchUtilities.firstOrNull {
-            it is QuickSearchUtility.Calculation || it is QuickSearchUtility.DialNumber
-        }
-        val topApp = state.searchResults.firstOrNull()
-        when {
-            directUtility != null -> executeSearchUtility(directUtility)
-            topApp != null -> requestAppLaunch(topApp)
-            state.searchUtilities.isNotEmpty() -> executeSearchUtility(state.searchUtilities.first())
-        }
-    }
-
     fun executeSearchUtility(utility: QuickSearchUtility) {
         when (utility) {
             is QuickSearchUtility.Calculation -> {
@@ -451,7 +399,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 if (opened) {
                     transient.value = transient.value.copy(
                         destination = LauncherDestination.HOME,
-                        searchQuery = "",
                     )
                 } else {
                     showNotice("Could not open dialer.")
@@ -464,7 +411,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 transient.value = transient.value.copy(
                     destination = LauncherDestination.SETTINGS,
                     settingsPage = page,
-                    searchQuery = "",
                 )
             }
         }
@@ -513,7 +459,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             transient.value = transient.value.copy(
                 destination = LauncherDestination.HOME,
-                searchQuery = "",
                 activeActionApp = null,
             )
         } else {

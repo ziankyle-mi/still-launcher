@@ -28,7 +28,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,7 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.still.launcher.data.AppEntry
 import com.still.launcher.data.LauncherSettings
+import com.still.launcher.domain.AppSearchMatcher
 import com.still.launcher.domain.QuickSearchUtility
+import com.still.launcher.domain.SearchUtilityResolver
 import com.still.launcher.domain.StillGlyph
 import com.still.launcher.ui.components.SearchQuietGeometryAccent
 import com.still.launcher.ui.components.StillAppRow
@@ -52,14 +59,10 @@ import com.still.launcher.ui.theme.StillTheme
 @Composable
 fun SearchScreen(
     settings: LauncherSettings,
-    query: String,
-    results: List<AppEntry>,
-    utilities: List<QuickSearchUtility>,
+    apps: List<AppEntry>,
     unreadPackages: Set<String>,
     hasBottomNotice: Boolean = false,
     loadSystemIcon: suspend (String) -> ImageBitmap?,
-    onQueryChange: (String) -> Unit,
-    onSubmitSearch: () -> Unit,
     onUtilityClick: (QuickSearchUtility) -> Unit,
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
@@ -69,6 +72,40 @@ fun SearchScreen(
     val colors = StillTheme.colors
     val typography = StillTheme.typography
     val focusRequester = remember { FocusRequester() }
+
+    // Feed edits straight back to the IME. A round trip through the launcher
+    // state flow can drop characters and submit the previous calculation.
+    var query by rememberSaveable { mutableStateOf("") }
+    val utilities by remember { derivedStateOf { SearchUtilityResolver.resolve(query) } }
+    val results by remember(apps, settings) {
+        derivedStateOf {
+            AppSearchMatcher.filterAndRank(
+                apps = apps,
+                query = query,
+                hiddenKeys = settings.effectiveHiddenKeys,
+                launchCounts = settings.launchCounts,
+            )
+        }
+    }
+
+    fun onQueryChange(text: String) {
+        query = text
+        if (!settings.autoLaunchSingleMatch || text.trim().length < 2) return
+        // A numeric prefix may still become a calculation or phone number.
+        if (text.none { it.isLetter() && !it.equals('x', ignoreCase = true) } && text.any { it.isDigit() }) return
+        if (utilities.any { it !is QuickSearchUtility.SettingsShortcut }) return
+        results.singleOrNull()?.let(onAppClick)
+    }
+
+    fun onSubmitSearch() {
+        val direct = utilities.firstOrNull { it !is QuickSearchUtility.SettingsShortcut }
+        val app = results.firstOrNull()
+        when {
+            direct != null -> onUtilityClick(direct)
+            app != null -> onAppClick(app)
+            utilities.isNotEmpty() -> onUtilityClick(utilities.first())
+        }
+    }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -113,7 +150,7 @@ fun SearchScreen(
 
                 BasicTextField(
                     value = query,
-                    onValueChange = onQueryChange,
+                    onValueChange = ::onQueryChange,
                     singleLine = true,
                     textStyle = typography.appLabel.copy(color = colors.ink),
                     cursorBrush = SolidColor(colors.accent),
