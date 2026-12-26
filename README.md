@@ -10,10 +10,10 @@ A quiet Android launcher built in Kotlin and Jetpack Compose. Obsidian ground, t
 
 ## Download
 
-Download [the latest signed APK](https://github.com/ziankyle-mi/still-launcher/releases/latest). If you have v1.0.7, install the same edition over it to keep your settings. For v1.0.6 or earlier, export your settings under **Backup & Restore** before uninstalling, then import them after installation. The signing key changed in v1.0.7.
+Download [the latest signed APK](https://github.com/ziankyle-mi/still-launcher/releases/latest). If you have v1.0.7 or v1.0.8, install the same edition over it to keep your settings. For v1.0.6 or earlier, export your settings under **Backup & Restore** before uninstalling, then import them after installation. The signing key changed in v1.0.7.
 
-- **Standard** (`still-launcher-v1.0.8.apk`) includes Quiet Standby and shortcuts to Android notification settings.
-- **Full** (`still-launcher-v1.0.8-full.apk`) adds live notification filtering, Quiet Digest, snooze and accessibility lock.
+- **Standard** (`still-launcher-v1.0.9.apk`) includes Quiet Standby and shortcuts to Android notification settings.
+- **Full** (`still-launcher-v1.0.9-full.apk`) adds live notification filtering, Quiet Digest, snooze and accessibility lock.
 
 Watch the 15-second preview in [vertical](https://github.com/ziankyle-mi/still-launcher/releases/download/v1.0.8/still-v1.0.8-vertical.mp4) or [widescreen](https://github.com/ziankyle-mi/still-launcher/releases/download/v1.0.8/still-v1.0.8-widescreen.mp4).
 
@@ -38,6 +38,7 @@ Swipe up, tap the magnifying glass and type `24x15`, `24×15` or `24*15`. The re
 
 - `QUERY_ALL_PACKAGES` to list and launch installed apps on-device.
 - `EXPAND_STATUS_BAR` if swipe-down is bound to notifications.
+- `REQUEST_DELETE_PACKAGES` to open Android’s confirmation dialog when you hold an app and tap **Uninstall**.
 - Zero `INTERNET`, zero storage permissions, and zero AccessibilityService in the default release. Custom wallpapers go through Android Photo Picker and stay in private app storage.
 
 ## Build locally

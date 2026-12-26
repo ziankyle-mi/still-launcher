@@ -10,6 +10,9 @@
     <!-- Standard normal permission for swipe-down notification shade expansion -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
 
+    <!-- Android asks the user to confirm each uninstall from the app menu. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
     <!-- Explicitly ZERO INTERNET permission: still. is 100% offline with zero tracking -->
 
     <application

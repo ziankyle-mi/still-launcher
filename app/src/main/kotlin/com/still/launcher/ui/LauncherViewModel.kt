@@ -118,8 +118,12 @@ private data class TransientState(
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val appRepository = AppRepository(application)
     private val settingsRepository = SettingsRepository(application)
+    private val appRepository = AppRepository(application) { packageName, serial ->
+        viewModelScope.launch {
+            settingsRepository.update { it.withoutHomeApp(packageName, serial) }
+        }
+    }
     private val transient = MutableStateFlow(
         TransientState(
             isDefaultHome = SystemActions.isDefaultLauncher(application),
@@ -781,7 +785,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun uninstallApp(entry: AppEntry) {
         transient.value = transient.value.copy(activeActionApp = null)
-        SystemActions.uninstallApp(getApplication(), entry)
+        val user = appRepository.resolveActivityInfo(entry.componentKey)?.user
+        if (user == null || !SystemActions.uninstallApp(getApplication(), entry, user)) {
+            showNotice("Could not open uninstall for ${entry.displayLabel}. Try App info.")
+        }
     }
 
     fun openClock() = SystemActions.openClockApp(getApplication())

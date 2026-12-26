@@ -1,6 +1,7 @@
 package com.still.launcher.data
 
 import androidx.compose.runtime.Immutable
+import com.still.launcher.BuildConfig
 import kotlinx.serialization.Serializable
 
 @Immutable
@@ -229,6 +230,15 @@ data class LauncherSettings(
         GestureSlot.DOUBLE_TAP -> copy(doubleTapAction = action)
     }
 
+    fun withoutHomeApp(packageName: String, userSerial: Long): LauncherSettings {
+        // AppEntry.componentKey includes the activity between package and profile.
+        fun matches(key: String) = key.startsWith("$packageName/") && key.endsWith("/$userSerial")
+        return copy(
+            favoriteKeys = favoriteKeys.filterNot(::matches),
+            folders = folders.map { it.copy(appKeys = it.appKeys.filterNot(::matches)) },
+        )
+    }
+
     /** Effective set of keys hidden from Drawer & Search (always-hidden + Focus-blocked when Focus Mode is on). */
     val effectiveHiddenKeys: Set<String>
         get() = if (focusModeEnabled) hiddenAppKeys + focusBlockedAppKeys else hiddenAppKeys
@@ -237,7 +247,7 @@ data class LauncherSettings(
 @Serializable
 data class StillBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
-    val appVersion: String = "1.0.8",
+    val appVersion: String = BuildConfig.VERSION_NAME,
     val settings: LauncherSettings = LauncherSettings(),
 ) {
     companion object {

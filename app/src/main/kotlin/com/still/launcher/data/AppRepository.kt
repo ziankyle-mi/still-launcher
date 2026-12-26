@@ -23,7 +23,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class AppRepository(private val context: Context) {
+class AppRepository(
+    private val context: Context,
+    private val onRemoved: (packageName: String, userSerial: Long) -> Unit,
+) {
 
     private val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
     private val userManager = context.getSystemService(Context.USER_SERVICE) as UserManager
@@ -36,7 +39,13 @@ class AppRepository(private val context: Context) {
     private val infoByKey = mutableMapOf<String, LauncherActivityInfo>()
 
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = refresh()
+        override fun onPackageRemoved(packageName: String, user: UserHandle) {
+            // A paused work profile or an update can temporarily hide apps. Only
+            // release their Home slots after an actual package removal.
+            val serial = userManager.getSerialNumberForUser(user)
+            if (serial >= 0) onRemoved(packageName, serial)
+            refresh()
+        }
         override fun onPackageAdded(packageName: String, user: UserHandle) = refresh()
         override fun onPackageChanged(packageName: String, user: UserHandle) = refresh()
         override fun onPackagesAvailable(

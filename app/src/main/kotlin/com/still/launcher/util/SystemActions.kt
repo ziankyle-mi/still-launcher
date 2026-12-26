@@ -9,6 +9,7 @@ import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.UserHandle
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
@@ -67,12 +68,13 @@ object SystemActions {
         runCatching { context.startActivity(intent) }
     }
 
-    fun uninstallApp(context: Context, entry: AppEntry) {
+    fun uninstallApp(context: Context, entry: AppEntry, user: UserHandle): Boolean {
         val intent = Intent(Intent.ACTION_DELETE).apply {
             data = Uri.fromParts("package", entry.packageName, null)
+            putExtra(Intent.EXTRA_USER, user)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(intent) }
+        return runCatching { context.startActivity(intent) }.isSuccess
     }
 
     fun openClockApp(context: Context) {
