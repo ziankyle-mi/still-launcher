@@ -74,6 +74,8 @@ enum class StillWallpaper(val label: String, val caption: String) {
     MONOLITH("Monolith", "Sculptural diagonal monolith light and shadow"),
     HALFTONE_HORIZON("Halftone", "Tactile print dot-matrix dissolving upward"),
     TOPOGRAPHY("Topography", "Concentric elevation contour hairlines"),
+    RULED_HORIZON("Horizon", "Twin hairline datum with a quiet dusk wash"),
+    SOLSTICE_ECLIPSE("Solstice", "Matte tonal disc crossed by a fine meridian"),
     NONE("Pure Surface", "Matte Obsidian or Warm Paper, zero artwork"),
 }
 

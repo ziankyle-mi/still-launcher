@@ -27,7 +27,7 @@ import com.still.launcher.ui.theme.StillTheme
 import kotlin.math.pow
 
 /**
- * Renders any of the 5 curated ziankyle-design procedural wallpapers (plus Pure Surface).
+ * Renders any of the 7 curated ziankyle-design procedural wallpapers (plus Pure Surface).
  * Zero bitmap bloat, crisp at every DPI, live-adapts to Obsidian/Warm Paper polarity,
  * Accent preset, and GraphicsQuality (Performance / Default / Best).
  */
@@ -65,6 +65,18 @@ fun StillWallpaperBackdrop(
             isPreview = isPreview,
         )
         StillWallpaper.TOPOGRAPHY -> TopographyWallpaper(
+            modifier = modifier,
+            intensity = intensity,
+            parallaxY = if (isPreview) 0f else parallaxY,
+            isPreview = isPreview,
+        )
+        StillWallpaper.RULED_HORIZON -> RuledHorizonWallpaper(
+            modifier = modifier,
+            intensity = intensity,
+            parallaxY = if (isPreview) 0f else parallaxY,
+            isPreview = isPreview,
+        )
+        StillWallpaper.SOLSTICE_ECLIPSE -> SolsticeEclipseWallpaper(
             modifier = modifier,
             intensity = intensity,
             parallaxY = if (isPreview) 0f else parallaxY,
@@ -467,6 +479,215 @@ private fun TopographyWallpaper(
                             start = Offset(w * 0.64f, h * 0.58f),
                             end = Offset(w, h * 0.58f),
                             strokeWidth = strokePx,
+                        )
+                    }
+                }
+            },
+    )
+}
+
+/**
+ * 06 · Horizon — Minimal twin hairline datum sitting at the lower golden third
+ * with a whisper-soft atmospheric dusk wash and one right-edge meridian tick.
+ */
+@Composable
+private fun RuledHorizonWallpaper(
+    modifier: Modifier,
+    intensity: Float,
+    parallaxY: Float,
+    isPreview: Boolean,
+) {
+    val colors = StillTheme.colors
+    val motion = StillTheme.motion
+    val sheen = rememberAmbientSheen(motion.enableAmbientSheen && !isPreview)
+    val effectiveParallax = if (motion.enableParallax && !isPreview) parallaxY.coerceIn(-44f, 44f) else 0f
+    val alphaScale = intensity.coerceIn(0.2f, 1f)
+    val drawShaders = motion.enableShaders || isPreview
+
+    val primaryLine = colors.ink.copy(alpha = (if (colors.isDark) 0.34f else 0.24f) * alphaScale)
+    val secondaryLine = colors.ink.copy(alpha = (if (colors.isDark) 0.14f else 0.10f) * alphaScale)
+    val accentLine = colors.accent.copy(alpha = (if (colors.isDark) 0.68f else 0.52f) * alphaScale)
+    val duskWash = colors.accent.copy(alpha = (if (colors.isDark) 0.15f else 0.10f) * alphaScale)
+    val groundTone = if (colors.isDark) {
+        Color(0xFF141614).copy(alpha = 0.62f * alphaScale)
+    } else {
+        Color(0xFFE7E4DC).copy(alpha = 0.62f * alphaScale)
+    }
+
+    Spacer(
+        modifier = modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val horizonY = h * 0.66f
+                val echoOffset = if (isPreview) 5.dp.toPx() else 12.dp.toPx()
+                val strokePx = if (isPreview) 0.8.dp.toPx() else 1.dp.toPx()
+                val accentTickLen = if (isPreview) 14.dp.toPx() else 40.dp.toPx()
+                val marginX = if (isPreview) w * 0.12f else w * 0.08f
+
+                val skyBrush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Transparent,
+                        0.68f to duskWash,
+                        1.0f to Color.Transparent,
+                    ),
+                    startY = horizonY - h * 0.26f,
+                    endY = horizonY,
+                )
+                val groundBrush = Brush.verticalGradient(
+                    colors = listOf(groundTone, Color.Transparent),
+                    startY = horizonY,
+                    endY = h,
+                )
+
+                onDrawBehind {
+                    translate(top = effectiveParallax * 0.55f) {
+                        if (drawShaders) {
+                            drawRect(
+                                brush = skyBrush,
+                                topLeft = Offset(0f, horizonY - h * 0.26f),
+                                size = Size(w, h * 0.26f),
+                                alpha = sheen.coerceIn(0f, 1f),
+                            )
+                            drawRect(
+                                brush = groundBrush,
+                                topLeft = Offset(0f, horizonY),
+                                size = Size(w, h - horizonY),
+                            )
+                        }
+
+                        // Twin architectural horizon lines
+                        drawLine(
+                            color = primaryLine,
+                            start = Offset(marginX, horizonY),
+                            end = Offset(w, horizonY),
+                            strokeWidth = strokePx,
+                        )
+                        drawLine(
+                            color = secondaryLine,
+                            start = Offset(marginX, horizonY + echoOffset),
+                            end = Offset(w, horizonY + echoOffset),
+                            strokeWidth = strokePx * 0.85f,
+                        )
+
+                        // Single disciplined accent segment + vertical meridian tick on the right edge
+                        val segStart = (w - marginX - accentTickLen * 2.4f).coerceAtLeast(marginX)
+                        drawLine(
+                            color = accentLine,
+                            start = Offset(segStart, horizonY),
+                            end = Offset(w - marginX, horizonY),
+                            strokeWidth = strokePx * 1.5f,
+                        )
+                        drawLine(
+                            color = accentLine,
+                            start = Offset(w - marginX, horizonY - accentTickLen * 0.45f),
+                            end = Offset(w - marginX, horizonY + echoOffset + accentTickLen * 0.45f),
+                            strokeWidth = strokePx,
+                        )
+                    }
+                }
+            },
+    )
+}
+
+/**
+ * 07 · Solstice — Serene matte tonal disc balanced off the right margin,
+ * eclipsed by a crisp hairline ring and one intersecting meridian rule.
+ */
+@Composable
+private fun SolsticeEclipseWallpaper(
+    modifier: Modifier,
+    intensity: Float,
+    parallaxY: Float,
+    isPreview: Boolean,
+) {
+    val colors = StillTheme.colors
+    val motion = StillTheme.motion
+    val sheen = rememberAmbientSheen(motion.enableAmbientSheen && !isPreview)
+    val effectiveParallax = if (motion.enableParallax && !isPreview) parallaxY.coerceIn(-44f, 44f) else 0f
+    val alphaScale = intensity.coerceIn(0.2f, 1f)
+    val drawShaders = motion.enableShaders || isPreview
+
+    val discFill = if (colors.isDark) {
+        Color(0xFF1A1C1A).copy(alpha = 0.88f * alphaScale)
+    } else {
+        Color(0xFFE5E2D9).copy(alpha = 0.88f * alphaScale)
+    }
+    val ringLine = colors.ink.copy(alpha = (if (colors.isDark) 0.28f else 0.19f) * alphaScale)
+    val meridianLine = colors.ink.copy(alpha = (if (colors.isDark) 0.16f else 0.12f) * alphaScale)
+    val accentRim = colors.accent.copy(alpha = (if (colors.isDark) 0.66f else 0.48f) * alphaScale)
+    val haloWash = colors.accent.copy(alpha = (if (colors.isDark) 0.16f else 0.10f) * alphaScale)
+
+    Spacer(
+        modifier = modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val strokePx = if (isPreview) 0.8.dp.toPx() else 1.dp.toPx()
+                val radius = w * (if (isPreview) 0.34f else 0.32f)
+                val discCenter = Offset(w * 0.78f, h * 0.46f)
+                val ringCenter = Offset(discCenter.x - radius * 0.18f, discCenter.y + radius * 0.16f)
+
+                val haloBrush = Brush.radialGradient(
+                    colors = listOf(haloWash, Color.Transparent),
+                    center = discCenter,
+                    radius = radius * 1.9f,
+                )
+                val discBrush = Brush.linearGradient(
+                    colors = listOf(discFill, Color.Transparent),
+                    start = Offset(discCenter.x - radius, discCenter.y - radius),
+                    end = Offset(discCenter.x + radius, discCenter.y + radius),
+                )
+                val ringRect = Rect(
+                    left = ringCenter.x - radius * 1.06f,
+                    top = ringCenter.y - radius * 1.06f,
+                    right = ringCenter.x + radius * 1.06f,
+                    bottom = ringCenter.y + radius * 1.06f,
+                )
+
+                onDrawBehind {
+                    translate(top = effectiveParallax * 0.72f) {
+                        if (drawShaders) {
+                            drawCircle(
+                                brush = haloBrush,
+                                radius = radius * 1.9f,
+                                center = discCenter,
+                                alpha = sheen.coerceIn(0f, 1f),
+                            )
+                            drawCircle(
+                                brush = discBrush,
+                                radius = radius,
+                                center = discCenter,
+                            )
+                        }
+
+                        // Offset fine eclipse ring
+                        drawCircle(
+                            color = ringLine,
+                            radius = radius * 1.06f,
+                            center = ringCenter,
+                            style = Stroke(width = strokePx),
+                        )
+
+                        // Disciplined accent arc along the upper-left eclipse crest
+                        drawArc(
+                            color = accentRim,
+                            startAngle = 195f,
+                            sweepAngle = 72f,
+                            useCenter = false,
+                            topLeft = ringRect.topLeft,
+                            size = ringRect.size,
+                            style = Stroke(width = strokePx * 1.6f, cap = StrokeCap.Square),
+                        )
+
+                        // Calm vertical meridian hairline crossing the disc center
+                        drawLine(
+                            color = meridianLine,
+                            start = Offset(discCenter.x, 0f),
+                            end = Offset(discCenter.x, h),
+                            strokeWidth = strokePx * 0.85f,
                         )
                     }
                 }
