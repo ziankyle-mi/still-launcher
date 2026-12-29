@@ -114,15 +114,38 @@ enum class NotificationRule(val label: String) {
 }
 
 @Immutable
+@Serializable
 data class CaughtNotification(
+    val id: String,
     val key: String,
     val packageName: String,
     val appLabel: String,
     val title: String,
     val text: String,
+    val bigText: String = "",
+    val subText: String = "",
+    val channelId: String? = null,
     val postedAtMillis: Long,
-    val rule: NotificationRule,
-)
+    val rule: NotificationRule = NotificationRule.HIDE,
+    val isRead: Boolean = false,
+) {
+    val fullBody: String
+        get() = bigText.ifBlank { text }
+
+    val hasExpandableBody: Boolean
+        get() = fullBody.length > 96 || fullBody.contains('\n') || (bigText.isNotBlank() && bigText != text)
+}
+
+@Immutable
+data class QuietDigestAppGroup(
+    val packageName: String,
+    val appLabel: String,
+    val items: List<CaughtNotification>,
+) {
+    val count: Int get() = items.size
+    val unreadCount: Int get() = items.count { !it.isRead }
+    val latest: CaughtNotification get() = items.first()
+}
 
 @Serializable
 enum class GestureSlot(val label: String) {
@@ -195,7 +218,7 @@ data class LauncherSettings(
     val showDrawerIcons: Boolean = true,
     val showAlphabetIndex: Boolean = true,
     val autoOpenKeyboardOnDrawer: Boolean = false,
-    val autoLaunchSingleMatch: Boolean = false,
+    val autoLaunchSingleMatch: Boolean = true,
     val swipeUpAction: GestureAction = GestureAction.OPEN_DRAWER,
     val swipeDownAction: GestureAction = GestureAction.EXPAND_NOTIFICATIONS,
     val swipeLeftAction: GestureAction = GestureAction.OPEN_SEARCH,

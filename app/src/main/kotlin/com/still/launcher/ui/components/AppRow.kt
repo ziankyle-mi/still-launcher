@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -66,6 +67,8 @@ fun StillAppRow(
     horizontalPadding: Dp = 0.dp,
     badgeLabel: String? = null,
     hasNotificationDot: Boolean = false,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
 ) {
     val colors = StillTheme.colors
     val typography = StillTheme.typography
@@ -86,7 +89,11 @@ fun StillAppRow(
         label = "app_row_press_shift",
     )
 
-    val rowBg = if (isPressed) colors.surface.copy(alpha = 0.72f) else Color.Transparent
+    val rowBg = when {
+        isSelected -> colors.surface.copy(alpha = 0.65f)
+        isPressed -> colors.surface.copy(alpha = 0.72f)
+        else -> Color.Transparent
+    }
 
     Row(
         modifier = modifier
@@ -100,10 +107,11 @@ fun StillAppRow(
             .clip(RoundedCornerShape(8.dp))
             .background(rowBg)
             .semantics {
-                contentDescription = if (hasNotificationDot) {
-                    "${entry.displayLabel}, unread notification"
-                } else {
-                    entry.displayLabel
+                contentDescription = when {
+                    selectionMode && isSelected -> "${entry.displayLabel}, selected"
+                    selectionMode -> "${entry.displayLabel}, not selected"
+                    hasNotificationDot -> "${entry.displayLabel}, unread notification"
+                    else -> entry.displayLabel
                 }
             }
             .combinedClickable(
@@ -119,6 +127,30 @@ fun StillAppRow(
             .padding(horizontal = horizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selectionMode) {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .border(
+                        width = 1.dp,
+                        color = if (isSelected) colors.accent else colors.hairline,
+                        shape = RoundedCornerShape(3.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isSelected) {
+                    StillIcon(
+                        glyph = StillGlyph.CHECK,
+                        contentDescription = null,
+                        size = 13.dp,
+                        tint = colors.accent,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+        }
+
         if (showIcon && iconStyle != IconStyle.TEXT_ONLY) {
             AppIconSlot(
                 entry = entry,
@@ -131,7 +163,7 @@ fun StillAppRow(
         Text(
             text = entry.displayLabel,
             style = typography.appLabel,
-            color = colors.ink,
+            color = if (isSelected) colors.accent else colors.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),

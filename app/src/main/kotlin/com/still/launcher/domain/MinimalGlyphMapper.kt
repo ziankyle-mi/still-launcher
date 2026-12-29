@@ -51,6 +51,7 @@ enum class StillGlyph {
     GESTURES,
     FOCUS,
     BELL,
+    BELL_OFF,
     FOLDER,
     CLOUD_BACKUP,
     INFO,
@@ -622,6 +623,22 @@ object MinimalGlyphMapper {
                 moveTo(10.2f, 18.5f)
                 curveTo(10.6f, 19.3f, 11.2f, 19.7f, 12f, 19.7f)
                 curveTo(12.8f, 19.7f, 13.4f, 19.3f, 13.8f, 18.5f)
+            }
+
+            StillGlyph.BELL_OFF -> builder.strokePath {
+                moveTo(18f, 16f)
+                horizontalLineTo(6f)
+                lineTo(7.4f, 14.2f)
+                verticalLineTo(10.5f)
+                curveTo(7.4f, 7.6f, 9.4f, 5.5f, 12f, 5.5f)
+                curveTo(14.6f, 5.5f, 16.6f, 7.6f, 16.6f, 10.5f)
+                verticalLineTo(14.2f)
+                close()
+                moveTo(10.2f, 18.5f)
+                curveTo(10.6f, 19.3f, 11.2f, 19.7f, 12f, 19.7f)
+                curveTo(12.8f, 19.7f, 13.4f, 19.3f, 13.8f, 18.5f)
+                moveTo(5f, 19f)
+                lineTo(19f, 5f)
             }
 
             StillGlyph.TRASH -> builder.strokePath {

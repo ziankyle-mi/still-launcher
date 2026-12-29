@@ -1,10 +1,16 @@
 package com.still.launcher.ui.drawer
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -60,10 +68,18 @@ fun AllAppsScreen(
     settings: LauncherSettings,
     sections: List<AppSection>,
     unreadPackages: Set<String>,
+    selectionMode: Boolean = false,
+    selectedAppKeys: Set<String> = emptySet(),
     hasBottomNotice: Boolean = false,
     loadSystemIcon: suspend (String) -> ImageBitmap?,
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
+    onEnterSelectionMode: () -> Unit = {},
+    onToggleAppSelection: (String) -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onExitSelectionMode: () -> Unit = {},
+    onBatchHideSelected: () -> Unit = {},
+    onBatchUninstallSelected: () -> Unit = {},
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onClose: () -> Unit,
@@ -196,55 +212,117 @@ fun AllAppsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                if (selectionMode) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable(
+                                role = Role.Button,
+                                onClick = onExitSelectionMode,
+                            ),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        StillIcon(
+                            glyph = StillGlyph.CLOSE,
+                            contentDescription = "Exit selection",
+                            size = 19.dp,
+                            tint = colors.ink,
+                        )
+                    }
                     Text(
-                        text = "/",
-                        style = typography.screenTitle,
-                        color = colors.inkMuted,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Apps",
+                        text = if (selectedAppKeys.isEmpty()) "Select apps" else "${selectedAppKeys.size} selected",
                         style = typography.screenTitle,
                         color = colors.ink,
+                        modifier = Modifier.weight(1f),
                     )
-                }
+                    if (selectedAppKeys.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(
+                                    role = Role.Button,
+                                    onClick = onClearSelection,
+                                )
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            Text(
+                                text = "CLEAR",
+                                style = typography.sectionLabel,
+                                color = colors.inkMuted,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "/",
+                            style = typography.screenTitle,
+                            color = colors.inkMuted,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Apps",
+                            style = typography.screenTitle,
+                            color = colors.ink,
+                        )
+                    }
 
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clickable(
-                            role = Role.Button,
-                            onClick = onOpenSearch,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    StillIcon(
-                        glyph = StillGlyph.SEARCH,
-                        contentDescription = "Search apps",
-                        size = 20.dp,
-                        tint = colors.ink,
-                    )
-                }
+                    if (sections.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(
+                                    role = Role.Button,
+                                    onClick = onEnterSelectionMode,
+                                )
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "SELECT",
+                                style = typography.sectionLabel,
+                                color = colors.inkMuted,
+                            )
+                        }
+                    }
 
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clickable(
-                            role = Role.Button,
-                            onClick = onOpenSettings,
-                        ),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    StillIcon(
-                        glyph = StillGlyph.SETTINGS,
-                        contentDescription = "still. settings",
-                        size = 20.dp,
-                        tint = colors.inkMuted,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable(
+                                role = Role.Button,
+                                onClick = onOpenSearch,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        StillIcon(
+                            glyph = StillGlyph.SEARCH,
+                            contentDescription = "Search apps",
+                            size = 20.dp,
+                            tint = colors.ink,
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable(
+                                role = Role.Button,
+                                onClick = onOpenSettings,
+                            ),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        StillIcon(
+                            glyph = StillGlyph.SETTINGS,
+                            contentDescription = "still. settings",
+                            size = 20.dp,
+                            tint = colors.inkMuted,
+                        )
+                    }
                 }
             }
 
@@ -256,7 +334,7 @@ fun AllAppsScreen(
         }
 
         // Grouped Minimal List + Right-edge A-Z scrub index & loupe
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (sections.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -303,15 +381,32 @@ fun AllAppsScreen(
                                 settings.mindfulPauseSeconds > 0 && app.componentKey in settings.pausedAppKeys -> "${settings.mindfulPauseSeconds}S"
                                 else -> null
                             }
+                            val isSelected = selectionMode && app.componentKey in selectedAppKeys
                             StillAppRow(
                                 entry = app,
                                 iconStyle = settings.iconStyle,
                                 showIcon = settings.showDrawerIcons,
                                 loadSystemIcon = loadSystemIcon,
-                                onClick = { onAppClick(app) },
-                                onLongClick = { onAppLongClick(app) },
-                                badgeLabel = badge,
-                                hasNotificationDot = settings.showNotificationDots && app.packageName in unreadPackages,
+                                onClick = {
+                                    if (selectionMode) {
+                                        onToggleAppSelection(app.componentKey)
+                                    } else {
+                                        onAppClick(app)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (selectionMode) {
+                                        onToggleAppSelection(app.componentKey)
+                                    } else {
+                                        onAppLongClick(app)
+                                    }
+                                },
+                                badgeLabel = if (selectionMode) null else badge,
+                                hasNotificationDot = !selectionMode &&
+                                    settings.showNotificationDots &&
+                                    app.packageName in unreadPackages,
+                                selectionMode = selectionMode,
+                                isSelected = isSelected,
                             )
                         }
                     }
@@ -331,6 +426,87 @@ fun AllAppsScreen(
                             .align(Alignment.TopEnd)
                             .padding(top = 42.dp, end = 8.dp),
                     )
+                }
+            }
+        }
+
+        // Docked hairline batch action bar for multi-select Hide / Delete
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = expandVertically(
+                animationSpec = tween(motion.microMs, easing = StillEaseOut),
+                expandFrom = Alignment.Bottom,
+            ) + fadeIn(tween(motion.microMs, easing = StillEaseOut)),
+            exit = shrinkVertically(
+                animationSpec = tween(motion.microMs, easing = StillEaseOut),
+                shrinkTowards = Alignment.Bottom,
+            ) + fadeOut(tween(motion.microMs, easing = StillEaseOut)),
+        ) {
+            val count = selectedAppKeys.size
+            val hasSelection = count > 0
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.background),
+            ) {
+                HorizontalDivider(thickness = 1.dp, color = colors.hairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 24.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(
+                                enabled = hasSelection,
+                                role = Role.Button,
+                                onClick = onBatchHideSelected,
+                            )
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StillIcon(
+                            glyph = StillGlyph.EYE_OFF,
+                            contentDescription = null,
+                            size = 17.dp,
+                            tint = if (hasSelection) colors.accent else colors.inkMuted.copy(alpha = 0.45f),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (hasSelection) "HIDE ($count)" else "HIDE",
+                            style = typography.sectionLabel,
+                            color = if (hasSelection) colors.accent else colors.inkMuted.copy(alpha = 0.45f),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(
+                                enabled = hasSelection,
+                                role = Role.Button,
+                                onClick = onBatchUninstallSelected,
+                            )
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StillIcon(
+                            glyph = StillGlyph.TRASH,
+                            contentDescription = null,
+                            size = 17.dp,
+                            tint = if (hasSelection) colors.ink else colors.inkMuted.copy(alpha = 0.45f),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (hasSelection) "DELETE ($count)" else "DELETE",
+                            style = typography.sectionLabel,
+                            color = if (hasSelection) colors.ink else colors.inkMuted.copy(alpha = 0.45f),
+                        )
+                    }
                 }
             }
         }

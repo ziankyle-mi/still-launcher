@@ -24,6 +24,8 @@ import com.still.launcher.data.HomeItem
 import com.still.launcher.data.IconStyle
 import com.still.launcher.data.LauncherSettings
 import com.still.launcher.data.NotificationRule
+import com.still.launcher.data.QuietDigestAppGroup
+import com.still.launcher.data.QuietDigestLogic
 import com.still.launcher.data.SettingsRepository
 import com.still.launcher.data.StillWallpaper
 import com.still.launcher.data.ThemePolarity
@@ -65,6 +67,16 @@ enum class SettingsPage(val title: String) {
 }
 
 @Immutable
+data class UninstallBatchState(
+    val currentApp: AppEntry,
+    val remaining: List<AppEntry>,
+    val completedCount: Int,
+    val totalCount: Int,
+) {
+    val stepNumber: Int get() = (completedCount + 1).coerceAtMost(totalCount)
+}
+
+@Immutable
 data class LauncherUiState(
     val settings: LauncherSettings = LauncherSettings(),
     val isSettingsLoaded: Boolean = false,
@@ -76,6 +88,10 @@ data class LauncherUiState(
     val drawerSections: List<AppSection> = emptyList(),
     val destination: LauncherDestination = LauncherDestination.HOME,
     val settingsPage: SettingsPage = SettingsPage.ROOT,
+    val isDrawerSelectionMode: Boolean = false,
+    val selectedDrawerAppKeys: Set<String> = emptySet(),
+    val pendingBatchUninstallApps: List<AppEntry> = emptyList(),
+    val activeUninstallBatch: UninstallBatchState? = null,
     val activeActionApp: AppEntry? = null,
     val renamingApp: AppEntry? = null,
     val editingFolder: HomeFolder? = null,
@@ -89,6 +105,8 @@ data class LauncherUiState(
     val isLockServiceEnabled: Boolean = false,
     val isNotificationAccessGranted: Boolean = false,
     val quietDigest: List<CaughtNotification> = emptyList(),
+    val quietDigestGroups: List<QuietDigestAppGroup> = emptyList(),
+    val unreadDigestCount: Int = 0,
     val unreadPackages: Set<String> = emptySet(),
     val wallpaperRevision: Int = 0,
 ) {
@@ -99,6 +117,10 @@ data class LauncherUiState(
 private data class TransientState(
     val destination: LauncherDestination = LauncherDestination.HOME,
     val settingsPage: SettingsPage = SettingsPage.ROOT,
+    val isDrawerSelectionMode: Boolean = false,
+    val selectedDrawerAppKeys: Set<String> = emptySet(),
+    val pendingBatchUninstallApps: List<AppEntry> = emptyList(),
+    val activeUninstallBatch: UninstallBatchState? = null,
     val isOnboardingReplayActive: Boolean = false,
     val onboardingStep: Int = 0,
     val activeActionApp: AppEntry? = null,
@@ -133,6 +155,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         ),
     )
     private var noticeJob: Job? = null
+    private var uninstallAdvanceJob: Job? = null
 
     val uiState: StateFlow<LauncherUiState> = combine(
         appRepository.apps,
@@ -146,7 +169,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (custom != null) entry.copy(customLabel = custom) else entry
         }
 
-        // Keep the live in-memory notification filter synchronized
+        // Keep the live notification filter synchronized
         NotificationFilterEngine.rulesByPackage = settings.notificationRules
         NotificationFilterEngine.snoozeMinutes = settings.notificationSnoozeMinutes
         NotificationFilterEngine.focusModeActive = settings.focusModeEnabled
@@ -156,9 +179,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             .filter { it.componentKey in settings.focusBlockedAppKeys }
             .map { it.packageName }
             .toSet()
-        NotificationFilterEngine.labelsByPackage = decoratedApps.associate {
-            it.packageName to it.displayLabel
+        val labelsByPkg = decoratedApps.associate { it.packageName to it.displayLabel }
+        NotificationFilterEngine.labelsByPackage = labelsByPkg
+        NotificationFilterEngine.rulesHydrated = true
+
+        val resolvedDigest = digest.map { item ->
+            val currentLabel = labelsByPkg[item.packageName]
+            if (currentLabel != null && currentLabel != item.appLabel) {
+                item.copy(appLabel = currentLabel)
+            } else {
+                item
+            }
         }
+        val digestGroups = QuietDigestLogic.groupByApp(resolvedDigest)
+        val unreadDigestCount = resolvedDigest.count { !it.isRead }
 
         val byKey = decoratedApps.associateBy { it.componentKey }
         val foldersById = settings.folders.associateBy { it.id }
@@ -193,6 +227,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             drawerSections = sections,
             destination = nav.destination,
             settingsPage = nav.settingsPage,
+            isDrawerSelectionMode = nav.isDrawerSelectionMode,
+            selectedDrawerAppKeys = nav.selectedDrawerAppKeys,
+            pendingBatchUninstallApps = nav.pendingBatchUninstallApps,
+            activeUninstallBatch = nav.activeUninstallBatch,
             activeActionApp = nav.activeActionApp?.let { byKey[it.componentKey] ?: it },
             renamingApp = nav.renamingApp?.let { byKey[it.componentKey] ?: it },
             editingFolder = nav.editingFolderId?.let { foldersById[it] },
@@ -205,7 +243,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             isDefaultHome = nav.isDefaultHome,
             isLockServiceEnabled = nav.isLockServiceEnabled,
             isNotificationAccessGranted = nav.isNotificationAccessGranted,
-            quietDigest = digest,
+            quietDigest = resolvedDigest,
+            quietDigestGroups = digestGroups,
+            unreadDigestCount = unreadDigestCount,
             unreadPackages = if (settings.showNotificationDots && BuildConfig.HAS_NOTIFICATION_LISTENER) {
                 unreadPkgs
             } else {
@@ -220,6 +260,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     )
 
     init {
+        if (BuildConfig.HAS_NOTIFICATION_LISTENER) {
+            NotificationFilterEngine.ensureInitialized(application)
+        }
+        viewModelScope.launch {
+            settingsRepository.ensureAutoLaunchDefault()
+        }
         viewModelScope.launch {
             combine(appRepository.apps, settingsRepository.settingsFlow) { apps, settings ->
                 apps to settings
@@ -243,6 +289,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             isNotificationAccessGranted = BuildConfig.HAS_NOTIFICATION_LISTENER &&
                 StillNotificationListenerService.isAccessGranted(getApplication()),
         )
+        advanceUninstallQueueOnResume()
     }
 
     fun navigateTo(destination: LauncherDestination) {
@@ -256,6 +303,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         transient.value = transient.value.copy(
             destination = destination,
             settingsPage = if (destination == LauncherDestination.SETTINGS) SettingsPage.ROOT else transient.value.settingsPage,
+            isDrawerSelectionMode = if (destination == LauncherDestination.ALL_APPS) transient.value.isDrawerSelectionMode else false,
+            selectedDrawerAppKeys = if (destination == LauncherDestination.ALL_APPS) transient.value.selectedDrawerAppKeys else emptySet(),
             activeActionApp = null,
         )
     }
@@ -311,8 +360,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 transient.value = current.copy(renamingApp = null)
                 true
             }
+            current.pendingBatchUninstallApps.isNotEmpty() -> {
+                transient.value = current.copy(pendingBatchUninstallApps = emptyList())
+                true
+            }
             current.activeActionApp != null -> {
                 transient.value = current.copy(activeActionApp = null)
+                true
+            }
+            current.isDrawerSelectionMode -> {
+                transient.value = current.copy(
+                    isDrawerSelectionMode = false,
+                    selectedDrawerAppKeys = emptySet(),
+                )
                 true
             }
             current.destination == LauncherDestination.SETTINGS && current.settingsPage != SettingsPage.ROOT -> {
@@ -331,9 +391,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onHomeKeyIntent() {
+        uninstallAdvanceJob?.cancel()
         transient.value = transient.value.copy(
             destination = LauncherDestination.HOME,
             settingsPage = SettingsPage.ROOT,
+            isDrawerSelectionMode = false,
+            selectedDrawerAppKeys = emptySet(),
+            pendingBatchUninstallApps = emptyList(),
+            activeUninstallBatch = null,
             activeActionApp = null,
             renamingApp = null,
             editingFolderId = null,
@@ -736,6 +801,159 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         showNotice(if (isHidden) "${entry.displayLabel} restored." else "${entry.displayLabel} hidden.")
     }
 
+    fun enterDrawerSelectionMode(initialApp: AppEntry? = null) {
+        transient.value = transient.value.copy(
+            destination = LauncherDestination.ALL_APPS,
+            activeActionApp = null,
+            isDrawerSelectionMode = true,
+            selectedDrawerAppKeys = if (initialApp != null) setOf(initialApp.componentKey) else emptySet(),
+        )
+    }
+
+    fun toggleDrawerAppSelection(componentKey: String) {
+        val current = transient.value.selectedDrawerAppKeys
+        val next = if (componentKey in current) current - componentKey else current + componentKey
+        transient.value = transient.value.copy(selectedDrawerAppKeys = next)
+    }
+
+    fun clearDrawerSelection() {
+        transient.value = transient.value.copy(selectedDrawerAppKeys = emptySet())
+    }
+
+    fun exitDrawerSelectionMode() {
+        transient.value = transient.value.copy(
+            isDrawerSelectionMode = false,
+            selectedDrawerAppKeys = emptySet(),
+        )
+    }
+
+    fun hideApps(componentKeys: Set<String>) {
+        if (componentKeys.isEmpty()) return
+        transient.value = transient.value.copy(
+            isDrawerSelectionMode = false,
+            selectedDrawerAppKeys = emptySet(),
+            activeActionApp = null,
+        )
+        viewModelScope.launch {
+            settingsRepository.update { current ->
+                val nextHidden = current.hiddenAppKeys + componentKeys
+                val nextFavs = current.favoriteKeys.filterNot { it in componentKeys }
+                current.copy(hiddenAppKeys = nextHidden, favoriteKeys = nextFavs)
+            }
+        }
+        val label = if (componentKeys.size == 1) "1 app hidden." else "${componentKeys.size} apps hidden."
+        showNotice(label)
+    }
+
+    fun restoreHiddenApps(componentKeys: Set<String>) {
+        if (componentKeys.isEmpty()) return
+        viewModelScope.launch {
+            settingsRepository.update { current ->
+                current.copy(hiddenAppKeys = current.hiddenAppKeys - componentKeys)
+            }
+        }
+        val label = if (componentKeys.size == 1) "1 app restored." else "${componentKeys.size} apps restored."
+        showNotice(label)
+    }
+
+    fun requestBatchUninstallFromSelection() {
+        val selected = transient.value.selectedDrawerAppKeys
+        if (selected.isEmpty()) return
+        val targets = uiState.value.allApps.filter { it.componentKey in selected }
+        requestBatchUninstall(targets)
+    }
+
+    fun requestBatchUninstall(entries: List<AppEntry>) {
+        val uniquePackages = entries.distinctBy { it.packageName to it.userSerialNumber }
+        if (uniquePackages.isEmpty()) return
+        transient.value = transient.value.copy(
+            pendingBatchUninstallApps = uniquePackages,
+        )
+    }
+
+    fun dismissBatchUninstallDialog() {
+        transient.value = transient.value.copy(pendingBatchUninstallApps = emptyList())
+    }
+
+    fun confirmBatchUninstall() {
+        val targets = transient.value.pendingBatchUninstallApps
+        if (targets.isEmpty()) return
+        uninstallAdvanceJob?.cancel()
+        transient.value = transient.value.copy(
+            pendingBatchUninstallApps = emptyList(),
+            isDrawerSelectionMode = false,
+            selectedDrawerAppKeys = emptySet(),
+        )
+        launchUninstallStep(
+            queue = targets,
+            completedCount = 0,
+            totalCount = targets.size,
+        )
+    }
+
+    fun cancelBatchUninstall() {
+        uninstallAdvanceJob?.cancel()
+        if (transient.value.activeUninstallBatch != null) {
+            transient.value = transient.value.copy(activeUninstallBatch = null)
+            showNotice("Uninstall queue stopped.")
+        }
+    }
+
+    private fun advanceUninstallQueueOnResume() {
+        val batch = transient.value.activeUninstallBatch ?: return
+        uninstallAdvanceJob?.cancel()
+        val nextCompleted = batch.completedCount + 1
+        if (batch.remaining.isEmpty()) {
+            transient.value = transient.value.copy(activeUninstallBatch = null)
+            val label = if (batch.totalCount == 1) "Uninstall finished." else "Finished ${batch.totalCount} uninstalls."
+            showNotice(label)
+            return
+        }
+        uninstallAdvanceJob = viewModelScope.launch {
+            delay(260L)
+            val latest = transient.value.activeUninstallBatch ?: return@launch
+            if (latest.remaining.isEmpty()) {
+                transient.value = transient.value.copy(activeUninstallBatch = null)
+                return@launch
+            }
+            launchUninstallStep(
+                queue = latest.remaining,
+                completedCount = nextCompleted,
+                totalCount = latest.totalCount,
+            )
+        }
+    }
+
+    private fun launchUninstallStep(
+        queue: List<AppEntry>,
+        completedCount: Int,
+        totalCount: Int,
+    ) {
+        var idx = 0
+        var launched = false
+        while (idx < queue.size && !launched) {
+            val candidate = queue[idx]
+            val user = appRepository.resolveActivityInfo(candidate.componentKey)?.user
+            if (user != null && SystemActions.uninstallApp(getApplication(), candidate, user)) {
+                transient.value = transient.value.copy(
+                    activeUninstallBatch = UninstallBatchState(
+                        currentApp = candidate,
+                        remaining = queue.drop(idx + 1),
+                        completedCount = completedCount + idx,
+                        totalCount = totalCount,
+                    ),
+                )
+                launched = true
+            } else {
+                idx++
+            }
+        }
+        if (!launched) {
+            transient.value = transient.value.copy(activeUninstallBatch = null)
+            showNotice("Could not open uninstall for selected apps.")
+        }
+    }
+
     fun toggleFocusBlockedApp(entry: AppEntry) {
         transient.value = transient.value.copy(activeActionApp = null)
         val isBlocked = entry.componentKey in uiState.value.settings.focusBlockedAppKeys
@@ -924,8 +1142,39 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         SystemActions.openDoNotDisturbSettings(getApplication())
     }
 
-    fun dismissDigestItem(key: String) {
-        NotificationFilterEngine.dismissDigestItem(key)
+    fun toggleMuteNotifications(entry: AppEntry) {
+        transient.value = transient.value.copy(activeActionApp = null)
+        val currentlyMuted =
+            uiState.value.settings.notificationRules[entry.packageName] == NotificationRule.HIDE
+        val nextRule = if (currentlyMuted) NotificationRule.ALLOW else NotificationRule.HIDE
+        setNotificationRule(entry.packageName, nextRule)
+        val notice = when {
+            currentlyMuted -> "${entry.displayLabel} notifications unmuted."
+            uiState.value.isNotificationAccessGranted -> "${entry.displayLabel} muted to Quiet digest."
+            else -> "${entry.displayLabel} muted. Enable access in Settings."
+        }
+        showNotice(notice)
+    }
+
+    fun markDigestItemRead(id: String) {
+        NotificationFilterEngine.markRead(id)
+    }
+
+    fun markPackageDigestRead(packageName: String) {
+        NotificationFilterEngine.markPackageRead(packageName)
+    }
+
+    fun markAllDigestRead() {
+        NotificationFilterEngine.markAllRead()
+    }
+
+    fun dismissDigestItem(id: String) {
+        NotificationFilterEngine.dismissDigestItem(id)
+    }
+
+    fun dismissPackageDigest(packageName: String, appLabel: String) {
+        NotificationFilterEngine.dismissPackageDigest(packageName)
+        showNotice("$appLabel alerts cleared.")
     }
 
     fun clearQuietDigest() {

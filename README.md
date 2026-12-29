@@ -12,8 +12,8 @@ A quiet Android launcher built in Kotlin and Jetpack Compose. Obsidian ground, t
 
 Download [the latest signed APK](https://github.com/ziankyle-mi/still-launcher/releases/latest). If you have v1.0.7 or v1.0.8, install the same edition over it to keep your settings. For v1.0.6 or earlier, export your settings under **Backup & Restore** before uninstalling, then import them after installation. The signing key changed in v1.0.7.
 
-- **Standard** (`still-launcher-v1.0.9.apk`) includes Quiet Standby and shortcuts to Android notification settings.
-- **Full** (`still-launcher-v1.0.9-full.apk`) adds live notification filtering, Quiet Digest, snooze and accessibility lock.
+- **Standard** (`still-launcher-v1.0.10.apk`) includes Quiet Standby and shortcuts to Android notification settings.
+- **Full** (`still-launcher-v1.0.10-full.apk`) adds live notification filtering, persistent Quiet Digest, snooze and accessibility lock.
 
 Watch the 15-second preview in [vertical](https://github.com/ziankyle-mi/still-launcher/releases/download/v1.0.8/still-v1.0.8-vertical.mp4) or [widescreen](https://github.com/ziankyle-mi/still-launcher/releases/download/v1.0.8/still-v1.0.8-widescreen.mp4).
 
@@ -27,10 +27,11 @@ Swipe up, tap the magnifying glass and type `24x15`, `24×15` or `24*15`. The re
 - Hold empty space on Home to customize what stays visible or hidden (clock, date, battery, icons, geometry), switch clock formats, create or reorder folders, and add or remove Home apps on the spot.
 - First-launch 4-step setup guide (replayable anytime under Settings → About).
 - Alphabetical app drawer with a right-edge A to Z scrub rail, floating letter loupe, swipe down from the top to close, and separate Search and Settings buttons.
-- Offline search with prefix and fuzzy matching, launch-count tie-breaking, and optional auto-launch on a single match.
-- Long-press any app to pin, rename, hide, mute during Focus mode, or add a 3s or 5s mindful pause before opening.
+- Offline search with prefix, fuzzy, and typo-tolerant matching, launch-count tie-breaking, and auto-launch on a single match (toggleable in App Drawer settings).
+- Long-press any app to pin, rename, hide, mute notifications (in the `full` APK), mute during Focus mode, or add a 3s or 5s mindful pause before opening.
+- Multi-select in the App Drawer (`SELECT`) and Settings → Focus to hide, restore, or uninstall multiple apps at once.
 - Hidden apps stay out of Home, Drawer, and Search, while remaining launchable privately inside Settings under Focus.
-- Notifications page for managing per-app alerts, Do Not Disturb, and (in the `full` APK) live Block, Hide into Quiet Digest, and 15m / 1h / 2h Snooze rules.
+- Notifications page for managing per-app alerts, Do Not Disturb, and (in the `full` APK) live Block, Hide into a persistent app-grouped Quiet Digest, and 15m / 1h / 2h Snooze rules.
 - Three Graphics and Motion presets (`Performance`, `Default`, `Best`) so it stays fast on older phones or runs with full damped motion and drag parallax on newer ones.
 - Configurable gestures, Obsidian or Warm Paper surfaces, monochrome outline / monochrome system / text-only icons, and local JSON backup and restore.
 

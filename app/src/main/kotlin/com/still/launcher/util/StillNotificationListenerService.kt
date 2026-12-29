@@ -1,27 +1,49 @@
 package com.still.launcher.util
 
 import android.app.Notification
+import android.app.Person
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.os.Parcelable
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.still.launcher.data.CaughtNotification
 import com.still.launcher.data.NotificationRule
+import com.still.launcher.data.QuietDigestLogic
+import com.still.launcher.data.QuietDigestStore
+import com.still.launcher.data.SettingsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
- * In-memory, privacy-first filter rules and quiet digest store shared between
- * LauncherViewModel and StillNotificationListenerService (full flavor only).
- * Nothing is ever written to disk or sent off-device.
+ * Local, offline-only notification filter rules and persistent Quiet Digest store
+ * shared between LauncherViewModel and StillNotificationListenerService (full flavor only).
+ * Nothing is ever sent off-device.
  */
 object NotificationFilterEngine {
 
-    private const val MAX_DIGEST_ITEMS = 40
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var store: QuietDigestStore? = null
+
+    @Volatile
+    private var initialized: Boolean = false
+
+    @Volatile
+    var rulesHydrated: Boolean = false
 
     @Volatile
     var rulesByPackage: Map<String, NotificationRule> = emptyMap()
@@ -47,6 +69,26 @@ object NotificationFilterEngine {
     private val _unreadPackages = MutableStateFlow<Set<String>>(emptySet())
     val unreadPackages: StateFlow<Set<String>> = _unreadPackages.asStateFlow()
 
+    fun ensureInitialized(context: Context) {
+        if (initialized) return
+        synchronized(this) {
+            if (initialized) return
+            val digestStore = QuietDigestStore(context.applicationContext)
+            store = digestStore
+            initialized = true
+            ioScope.launch {
+                val persisted = digestStore.load()
+                if (persisted.isNotEmpty()) {
+                    _quietDigest.update { live ->
+                        persisted.fold(live) { acc, item ->
+                            QuietDigestLogic.mergeCaught(acc, item)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun updateUnreadPackages(packages: Set<String>) {
         _unreadPackages.value = packages
     }
@@ -65,17 +107,99 @@ object NotificationFilterEngine {
     }
 
     fun recordHidden(item: CaughtNotification) {
+        var snapshot: List<CaughtNotification> = emptyList()
         _quietDigest.update { current ->
-            (listOf(item) + current.filterNot { it.key == item.key }).take(MAX_DIGEST_ITEMS)
+            val next = QuietDigestLogic.mergeCaught(current, item)
+            snapshot = next
+            next
         }
+        persistAsync(snapshot)
     }
 
-    fun dismissDigestItem(key: String) {
-        _quietDigest.update { current -> current.filterNot { it.key == key } }
+    fun markRead(id: String) {
+        var changed = false
+        var snapshot: List<CaughtNotification> = emptyList()
+        _quietDigest.update { current ->
+            val next = current.map { item ->
+                if (item.id == id && !item.isRead) {
+                    changed = true
+                    item.copy(isRead = true)
+                } else {
+                    item
+                }
+            }
+            snapshot = next
+            next
+        }
+        if (changed) persistAsync(snapshot)
+    }
+
+    fun markPackageRead(packageName: String) {
+        var changed = false
+        var snapshot: List<CaughtNotification> = emptyList()
+        _quietDigest.update { current ->
+            val next = current.map { item ->
+                if (item.packageName == packageName && !item.isRead) {
+                    changed = true
+                    item.copy(isRead = true)
+                } else {
+                    item
+                }
+            }
+            snapshot = next
+            next
+        }
+        if (changed) persistAsync(snapshot)
+    }
+
+    fun markAllRead() {
+        var changed = false
+        var snapshot: List<CaughtNotification> = emptyList()
+        _quietDigest.update { current ->
+            val next = current.map { item ->
+                if (!item.isRead) {
+                    changed = true
+                    item.copy(isRead = true)
+                } else {
+                    item
+                }
+            }
+            snapshot = next
+            next
+        }
+        if (changed) persistAsync(snapshot)
+    }
+
+    fun dismissDigestItem(id: String) {
+        var snapshot: List<CaughtNotification> = emptyList()
+        _quietDigest.update { current ->
+            val next = current.filterNot { it.id == id }
+            snapshot = next
+            next
+        }
+        persistAsync(snapshot)
+    }
+
+    fun dismissPackageDigest(packageName: String) {
+        var snapshot: List<CaughtNotification> = emptyList()
+        _quietDigest.update { current ->
+            val next = current.filterNot { it.packageName == packageName }
+            snapshot = next
+            next
+        }
+        persistAsync(snapshot)
     }
 
     fun clearDigest() {
         _quietDigest.value = emptyList()
+        persistAsync(emptyList())
+    }
+
+    private fun persistAsync(items: List<CaughtNotification>) {
+        val digestStore = store ?: return
+        ioScope.launch {
+            digestStore.save(items)
+        }
     }
 }
 
@@ -85,14 +209,23 @@ object NotificationFilterEngine {
  */
 class StillNotificationListenerService : NotificationListenerService() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onListenerConnected() {
         super.onListenerConnected()
+        NotificationFilterEngine.ensureInitialized(applicationContext)
+        hydrateRulesIfNeeded()
         syncUnreadDots()
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         NotificationFilterEngine.clearUnreadPackages()
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -107,6 +240,9 @@ class StillNotificationListenerService : NotificationListenerService() {
         if (posted.isOngoing) return
 
         val notification = posted.notification ?: return
+        val flags = notification.flags
+        if ((flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return
+
         val category = notification.category
         if (category == Notification.CATEGORY_CALL ||
             category == Notification.CATEGORY_ALARM ||
@@ -116,11 +252,15 @@ class StillNotificationListenerService : NotificationListenerService() {
             return
         }
 
+        NotificationFilterEngine.ensureInitialized(applicationContext)
+
         val rule = NotificationFilterEngine.effectiveRuleFor(pkg)
         if (rule == NotificationRule.ALLOW) {
             syncUnreadDots()
             return
         }
+
+        val isGroupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
 
         when (rule) {
             NotificationRule.BLOCK -> {
@@ -128,37 +268,131 @@ class StillNotificationListenerService : NotificationListenerService() {
             }
 
             NotificationRule.HIDE -> {
-                val extras = notification.extras
-                val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-                val body = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-                val label = NotificationFilterEngine.labelsByPackage[pkg]
-                    ?: runCatching {
-                        val appInfo = packageManager.getApplicationInfo(pkg, 0)
-                        packageManager.getApplicationLabel(appInfo).toString()
-                    }.getOrDefault(pkg)
-
-                NotificationFilterEngine.recordHidden(
-                    CaughtNotification(
-                        key = posted.key,
-                        packageName = pkg,
-                        appLabel = label,
-                        title = title,
-                        text = body,
-                        postedAtMillis = posted.postTime,
-                        rule = NotificationRule.HIDE,
-                    ),
-                )
+                if (!isGroupSummary) {
+                    val caught = extractCaughtNotification(posted, notification, pkg)
+                    if (caught != null) {
+                        NotificationFilterEngine.recordHidden(caught)
+                    }
+                }
                 runCatching { cancelNotification(posted.key) }
             }
 
             NotificationRule.SNOOZE -> {
-                val durationMs = NotificationFilterEngine.snoozeMinutes.coerceIn(5, 480) * 60_000L
-                runCatching { snoozeNotification(posted.key, durationMs) }
+                if (!isGroupSummary) {
+                    val durationMs = NotificationFilterEngine.snoozeMinutes.coerceIn(5, 480) * 60_000L
+                    runCatching { snoozeNotification(posted.key, durationMs) }
+                }
             }
 
             NotificationRule.ALLOW -> Unit
         }
         syncUnreadDots()
+    }
+
+    private fun hydrateRulesIfNeeded() {
+        if (NotificationFilterEngine.rulesHydrated) return
+        serviceScope.launch {
+            runCatching {
+                val settings = SettingsRepository(applicationContext).settingsFlow.first()
+                if (!NotificationFilterEngine.rulesHydrated) {
+                    NotificationFilterEngine.rulesByPackage = settings.notificationRules
+                    NotificationFilterEngine.snoozeMinutes = settings.notificationSnoozeMinutes
+                    NotificationFilterEngine.focusModeActive = settings.focusModeEnabled
+                    NotificationFilterEngine.silenceFocusApps = settings.silenceFocusAppsNotifications
+                    NotificationFilterEngine.focusMutedPackages = settings.focusBlockedAppKeys
+                        .map { it.substringBefore('/') }
+                        .toSet()
+                    NotificationFilterEngine.rulesHydrated = true
+                }
+            }
+        }
+    }
+
+    private fun extractCaughtNotification(
+        posted: StatusBarNotification,
+        notification: Notification,
+        pkg: String,
+    ): CaughtNotification? {
+        val extras = notification.extras
+        val title = listOf(
+            extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE),
+            extras?.getCharSequence(Notification.EXTRA_TITLE_BIG),
+            extras?.getCharSequence(Notification.EXTRA_TITLE),
+        ).firstNotNullOfOrNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
+
+        val subText = listOf(
+            extras?.getCharSequence(Notification.EXTRA_SUB_TEXT),
+            extras?.getCharSequence(Notification.EXTRA_INFO_TEXT),
+        ).firstNotNullOfOrNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
+
+        val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val rawBigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+        val textLines = extras?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+            .orEmpty()
+        val messageLines = extractMessagingLines(extras)
+
+        val resolvedBig = QuietDigestLogic.resolveFullBody(
+            text = text,
+            bigText = rawBigText,
+            textLines = textLines,
+            messageLines = messageLines,
+        )
+
+        if (title.isBlank() && resolvedBig.isBlank()) return null
+
+        val label = NotificationFilterEngine.labelsByPackage[pkg]
+            ?: runCatching {
+                val appInfo = packageManager.getApplicationInfo(pkg, 0)
+                packageManager.getApplicationLabel(appInfo).toString()
+            }.getOrDefault(pkg)
+
+        return CaughtNotification(
+            id = "${posted.key}@${posted.postTime}",
+            key = posted.key,
+            packageName = pkg,
+            appLabel = label,
+            title = title,
+            text = text,
+            bigText = resolvedBig,
+            subText = subText,
+            channelId = notification.channelId,
+            postedAtMillis = posted.postTime,
+            rule = NotificationRule.HIDE,
+            isRead = false,
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractMessagingLines(extras: Bundle?): List<String> {
+        if (extras == null) return emptyList()
+        val rawMessages: Array<out Parcelable>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java)
+        } else {
+            extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        }
+        if (rawMessages.isNullOrEmpty()) return emptyList()
+        return rawMessages.mapNotNull { entry ->
+            val bundle = entry as? Bundle ?: return@mapNotNull null
+            val msgText = bundle.getCharSequence("text")?.toString()?.trim().orEmpty()
+            if (msgText.isEmpty()) return@mapNotNull null
+            val sender = extractSenderName(bundle)
+            if (sender.isNotEmpty()) "$sender: $msgText" else msgText
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSenderName(bundle: Bundle): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val person = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                bundle.getParcelable("sender_person", Person::class.java)
+            } else {
+                bundle.getParcelable("sender_person") as? Person
+            }
+            val personName = person?.name?.toString()?.trim()
+            if (!personName.isNullOrEmpty()) return personName
+        }
+        return bundle.getCharSequence("sender")?.toString()?.trim().orEmpty()
     }
 
     private fun syncUnreadDots() {

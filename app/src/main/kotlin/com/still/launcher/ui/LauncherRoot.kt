@@ -21,13 +21,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,8 +56,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.still.launcher.BuildConfig
+import com.still.launcher.data.NotificationRule
 import com.still.launcher.data.ThemePolarity
 import com.still.launcher.ui.components.AppActionSheet
+import com.still.launcher.ui.components.BatchUninstallConfirmDialog
 import com.still.launcher.ui.components.FolderEditorSheet
 import com.still.launcher.ui.components.HomeCustomizeSheet
 import com.still.launcher.ui.components.LockAccessibilityDialog
@@ -91,6 +98,8 @@ fun LauncherRoot(
 
     val canNavigateBack = uiState.showOnboarding ||
         uiState.destination != LauncherDestination.HOME ||
+        uiState.isDrawerSelectionMode ||
+        uiState.pendingBatchUninstallApps.isNotEmpty() ||
         uiState.activeActionApp != null ||
         uiState.renamingApp != null ||
         uiState.editingFolder != null ||
@@ -128,7 +137,7 @@ fun LauncherRoot(
         val colors = StillTheme.colors
         val motion = StillTheme.motion
 
-        val hasBottomNotice = !uiState.statusNotice.isNullOrBlank()
+        val hasBottomNotice = !uiState.statusNotice.isNullOrBlank() || uiState.activeUninstallBatch != null
 
         Box(
             modifier = Modifier
@@ -218,10 +227,18 @@ fun LauncherRoot(
                                 settings = settings,
                                 sections = uiState.drawerSections,
                                 unreadPackages = uiState.unreadPackages,
+                                selectionMode = uiState.isDrawerSelectionMode,
+                                selectedAppKeys = uiState.selectedDrawerAppKeys,
                                 hasBottomNotice = hasBottomNotice,
                                 loadSystemIcon = viewModel::loadSystemIcon,
                                 onAppClick = viewModel::requestAppLaunch,
                                 onAppLongClick = viewModel::openAppActions,
+                                onEnterSelectionMode = { viewModel.enterDrawerSelectionMode() },
+                                onToggleAppSelection = viewModel::toggleDrawerAppSelection,
+                                onClearSelection = viewModel::clearDrawerSelection,
+                                onExitSelectionMode = viewModel::exitDrawerSelectionMode,
+                                onBatchHideSelected = { viewModel.hideApps(uiState.selectedDrawerAppKeys) },
+                                onBatchUninstallSelected = viewModel::requestBatchUninstallFromSelection,
                                 onOpenSearch = { viewModel.navigateTo(LauncherDestination.SEARCH) },
                                 onOpenSettings = { viewModel.navigateTo(LauncherDestination.SETTINGS) },
                                 onClose = { viewModel.onBackPressed() },
@@ -244,6 +261,8 @@ fun LauncherRoot(
                                     SettingsRootScreen(
                                         onBack = { viewModel.onBackPressed() },
                                         onSelectPage = viewModel::navigateToSettingsPage,
+                                        quietDigestCount = uiState.quietDigest.size,
+                                        unreadDigestCount = uiState.unreadDigestCount,
                                         hasBottomNotice = hasBottomNotice,
                                     )
                                 } else {
@@ -259,6 +278,12 @@ fun LauncherRoot(
                         }
                     }
                 }
+
+                // Active batch uninstall queue progress bar with one-tap stop
+                UninstallQueueBar(
+                    batch = uiState.activeUninstallBatch,
+                    onStop = viewModel::cancelBatchUninstall,
+                )
 
                 // 01 · Hairline Rule status notice docked cleanly below content (zero overlap / never blocks controls)
                 HairlineStatusNotice(
@@ -312,14 +337,27 @@ fun LauncherRoot(
                     isHidden = targetApp.componentKey in settings.hiddenAppKeys,
                     isFocusBlocked = targetApp.componentKey in settings.focusBlockedAppKeys,
                     isMindfulPaused = targetApp.componentKey in settings.pausedAppKeys,
+                    showNotificationMute = BuildConfig.HAS_NOTIFICATION_LISTENER,
+                    isNotificationsMuted = settings.notificationRules[targetApp.packageName] == NotificationRule.HIDE,
                     onToggleFavorite = { viewModel.toggleFavorite(targetApp) },
                     onRename = { viewModel.openRenameDialog(targetApp) },
+                    onToggleMuteNotifications = { viewModel.toggleMuteNotifications(targetApp) },
                     onToggleFocusBlock = { viewModel.toggleFocusBlockedApp(targetApp) },
                     onToggleMindfulPause = { viewModel.togglePausedApp(targetApp) },
                     onToggleHide = { viewModel.toggleHiddenApp(targetApp) },
+                    onSelectMultiple = { viewModel.enterDrawerSelectionMode(targetApp) },
                     onAppInfo = { viewModel.openAppInfo(targetApp) },
                     onUninstall = { viewModel.uninstallApp(targetApp) },
                     onDismiss = viewModel::dismissAppActions,
+                )
+            }
+
+            // Batch uninstall confirmation dialog
+            if (uiState.pendingBatchUninstallApps.isNotEmpty()) {
+                BatchUninstallConfirmDialog(
+                    apps = uiState.pendingBatchUninstallApps,
+                    onConfirm = viewModel::confirmBatchUninstall,
+                    onDismiss = viewModel::dismissBatchUninstallDialog,
                 )
             }
 
@@ -357,6 +395,75 @@ fun LauncherRoot(
                 exit = fadeOut(tween(motion.microMs.coerceAtMost(120), easing = StillEaseOut)),
             ) {
                 QuietStandbyVeil(onWake = viewModel::dismissSleepVeil)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UninstallQueueBar(
+    batch: UninstallBatchState?,
+    onStop: () -> Unit,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    val motion = StillTheme.motion
+
+    AnimatedVisibility(
+        visible = batch != null,
+        enter = expandVertically(
+            animationSpec = tween(motion.microMs, easing = StillEaseOut),
+            expandFrom = Alignment.Bottom,
+        ) + fadeIn(tween(motion.microMs, easing = StillEaseOut)),
+        exit = shrinkVertically(
+            animationSpec = tween(motion.microMs, easing = StillEaseOut),
+            shrinkTowards = Alignment.Bottom,
+        ) + fadeOut(tween(motion.microMs, easing = StillEaseOut)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.background)
+            .navigationBarsPadding(),
+    ) {
+        val current = batch ?: return@AnimatedVisibility
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(colors.hairline),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Uninstalling ${current.stepNumber} of ${current.totalCount} · ${current.currentApp.displayLabel}",
+                    style = typography.caption,
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(onClick = onStop)
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "STOP",
+                        style = typography.sectionLabel,
+                        color = colors.accent,
+                    )
+                }
             }
         }
     }

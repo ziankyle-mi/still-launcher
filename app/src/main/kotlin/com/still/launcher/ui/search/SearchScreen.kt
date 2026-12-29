@@ -55,6 +55,7 @@ import com.still.launcher.ui.components.SearchQuietGeometryAccent
 import com.still.launcher.ui.components.StillAppRow
 import com.still.launcher.ui.components.StillIcon
 import com.still.launcher.ui.theme.StillTheme
+import kotlinx.coroutines.delay
 
 @Composable
 fun SearchScreen(
@@ -76,6 +77,7 @@ fun SearchScreen(
     // Feed edits straight back to the IME. A round trip through the launcher
     // state flow can drop characters and submit the previous calculation.
     var query by rememberSaveable { mutableStateOf("") }
+    var lastAutoLaunchedQuery by remember { mutableStateOf<String?>(null) }
     val utilities by remember { derivedStateOf { SearchUtilityResolver.resolve(query) } }
     val results by remember(apps, settings) {
         derivedStateOf {
@@ -90,11 +92,25 @@ fun SearchScreen(
 
     fun onQueryChange(text: String) {
         query = text
-        if (!settings.autoLaunchSingleMatch || text.trim().length < 2) return
-        // A numeric prefix may still become a calculation or phone number.
-        if (text.none { it.isLetter() && !it.equals('x', ignoreCase = true) } && text.any { it.isDigit() }) return
-        if (utilities.any { it !is QuickSearchUtility.SettingsShortcut }) return
-        results.singleOrNull()?.let(onAppClick)
+        if (text.trim().isEmpty()) {
+            lastAutoLaunchedQuery = null
+        }
+    }
+
+    LaunchedEffect(query, results, utilities, settings.autoLaunchSingleMatch) {
+        if (!settings.autoLaunchSingleMatch) return@LaunchedEffect
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || trimmed == lastAutoLaunchedQuery) return@LaunchedEffect
+        val target = AppSearchMatcher.resolveAutoLaunchTarget(
+            query = trimmed,
+            results = results,
+            utilities = utilities,
+        ) ?: return@LaunchedEffect
+        // Brief settle prevents premature launches on 2-letter prefixes or while typing math (e.g. "sqrt(").
+        val settleMs = if (trimmed.length <= 2) 220L else 120L
+        delay(settleMs)
+        lastAutoLaunchedQuery = trimmed
+        onAppClick(target)
     }
 
     fun onSubmitSearch() {

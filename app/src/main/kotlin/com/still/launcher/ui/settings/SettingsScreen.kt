@@ -36,6 +36,8 @@ import com.still.launcher.ui.theme.StillTheme
 fun SettingsRootScreen(
     onBack: () -> Unit,
     onSelectPage: (SettingsPage) -> Unit,
+    quietDigestCount: Int = 0,
+    unreadDigestCount: Int = 0,
     hasBottomNotice: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -104,10 +106,17 @@ fun SettingsRootScreen(
                 onClick = { onSelectPage(SettingsPage.FOCUS) },
             )
             HorizontalDivider(thickness = 1.dp, color = colors.hairline)
+            val notificationsSubtitle = when {
+                BuildConfig.HAS_NOTIFICATION_LISTENER && unreadDigestCount > 0 ->
+                    "$unreadDigestCount unread in Quiet digest"
+                BuildConfig.HAS_NOTIFICATION_LISTENER && quietDigestCount > 0 ->
+                    "$quietDigestCount saved in Quiet digest"
+                else -> "Block, hide, or snooze alerts"
+            }
             SettingsNavRow(
                 glyph = StillGlyph.BELL,
                 title = "Notifications",
-                subtitle = "Block, hide, or snooze alerts",
+                subtitle = notificationsSubtitle,
                 onClick = { onSelectPage(SettingsPage.NOTIFICATIONS) },
             )
 

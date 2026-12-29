@@ -6,6 +6,12 @@ import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,11 +29,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -60,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.still.launcher.BuildConfig
 import com.still.launcher.data.AccentPreset
 import com.still.launcher.data.AppEntry
+import com.still.launcher.data.CaughtNotification
 import com.still.launcher.data.ClockFormat
 import com.still.launcher.data.FontScalePreset
 import com.still.launcher.data.GestureAction
@@ -69,6 +78,7 @@ import com.still.launcher.data.HomeItem
 import com.still.launcher.data.IconStyle
 import com.still.launcher.data.LauncherSettings
 import com.still.launcher.data.NotificationRule
+import com.still.launcher.data.QuietDigestAppGroup
 import com.still.launcher.data.StillWallpaper
 import com.still.launcher.data.ThemePolarity
 import com.still.launcher.domain.StillGlyph
@@ -77,6 +87,7 @@ import com.still.launcher.ui.LauncherViewModel
 import com.still.launcher.ui.SettingsPage
 import com.still.launcher.ui.components.StillIcon
 import com.still.launcher.ui.components.StillWallpaperBackdrop
+import com.still.launcher.ui.theme.StillEaseOut
 import com.still.launcher.ui.theme.StillTheme
 
 @Composable
@@ -560,7 +571,7 @@ private fun DrawerSettingsPage(
     HairlineDivider()
     ToggleSettingRow(
         title = "Auto-launch single match",
-        subtitle = "Open immediately when search narrows to one app",
+        subtitle = "Open automatically when search narrows to one app (typo-tolerant)",
         checked = settings.autoLaunchSingleMatch,
         onCheckedChange = viewModel::setAutoLaunchSingleMatch,
     )
@@ -841,6 +852,8 @@ private fun FocusSettingsPage(
     } else {
         val hiddenList = filteredApps.filter { it.componentKey in settings.hiddenAppKeys }
         val visibleList = filteredApps.filterNot { it.componentKey in settings.hiddenAppKeys }
+        var batchSelectVisible by remember { mutableStateOf(false) }
+        var selectedVisibleKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
 
         Text(
             text = "Hidden apps stay out of Home, Drawer, and Search. Open them privately here anytime.",
@@ -850,7 +863,24 @@ private fun FocusSettingsPage(
         Spacer(modifier = Modifier.height(12.dp))
 
         if (hiddenList.isNotEmpty()) {
-            SectionHeader("CURRENTLY HIDDEN")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "CURRENTLY HIDDEN (${hiddenList.size})",
+                    style = typography.sectionLabel,
+                    color = colors.inkMuted,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                )
+                if (hiddenList.size > 1) {
+                    InlineControl("restore all", accent = false) {
+                        viewModel.restoreHiddenApps(hiddenList.map { it.componentKey }.toSet())
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(6.dp))
             hiddenList.forEach { app ->
                 Row(
@@ -874,14 +904,86 @@ private fun FocusSettingsPage(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        SectionHeader("HIDE AN APP")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (batchSelectVisible) "SELECT APPS (${selectedVisibleKeys.size})" else "HIDE APPS",
+                style = typography.sectionLabel,
+                color = colors.inkMuted,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+            )
+            if (visibleList.size > 1) {
+                InlineControl(
+                    label = if (batchSelectVisible) "done" else "select many",
+                    accent = !batchSelectVisible,
+                ) {
+                    batchSelectVisible = !batchSelectVisible
+                    selectedVisibleKeys = emptySet()
+                }
+            }
+        }
+        if (batchSelectVisible && selectedVisibleKeys.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InlineControl("hide (${selectedVisibleKeys.size})", accent = true) {
+                    viewModel.hideApps(selectedVisibleKeys)
+                    selectedVisibleKeys = emptySet()
+                    batchSelectVisible = false
+                }
+                InlineControl("delete (${selectedVisibleKeys.size})", accent = false) {
+                    val targets = visibleList.filter { it.componentKey in selectedVisibleKeys }
+                    viewModel.requestBatchUninstall(targets)
+                    selectedVisibleKeys = emptySet()
+                    batchSelectVisible = false
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(6.dp))
         visibleList.forEach { app ->
-            AppToggleItem(
-                app = app,
-                actionLabel = "hide",
-                onClick = { viewModel.toggleHiddenApp(app) },
-            )
+            if (batchSelectVisible) {
+                val isSelected = app.componentKey in selectedVisibleKeys
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                            selectedVisibleKeys = if (isSelected) {
+                                selectedVisibleKeys - app.componentKey
+                            } else {
+                                selectedVisibleKeys + app.componentKey
+                            }
+                        }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = app.displayLabel,
+                        style = typography.settingTitle,
+                        color = if (isSelected) colors.accent else colors.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = if (isSelected) "SELECTED" else "PICK",
+                        style = typography.sectionLabel,
+                        color = if (isSelected) colors.accent else colors.inkMuted,
+                    )
+                }
+            } else {
+                AppToggleItem(
+                    app = app,
+                    actionLabel = "hide",
+                    onClick = { viewModel.toggleHiddenApp(app) },
+                )
+            }
             HairlineDivider()
         }
     }
@@ -895,8 +997,13 @@ private fun NotificationsSettingsPage(
     val settings = uiState.settings
     val colors = StillTheme.colors
     val typography = StillTheme.typography
-    var activeTab by remember { mutableIntStateOf(0) } // 0 = Rules, 1 = Quiet digest
+    var activeTab by remember {
+        mutableIntStateOf(if (uiState.quietDigest.isNotEmpty()) 1 else 0)
+    }
     var filterQuery by remember { mutableStateOf("") }
+    var showOnlyActiveRules by remember { mutableStateOf(false) }
+    var selectedDigestPackage by remember { mutableStateOf<String?>(null) }
+    var expandedDigestIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     if (BuildConfig.HAS_NOTIFICATION_LISTENER) {
         ActionButtonRow(
@@ -965,22 +1072,44 @@ private fun NotificationsSettingsPage(
                 onValueChange = { filterQuery = it },
                 placeholder = "/ Filter apps...",
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            if (settings.notificationRules.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    MicroTagToggle(
+                        label = "ALL",
+                        active = !showOnlyActiveRules,
+                        onClick = { showOnlyActiveRules = false },
+                    )
+                    MicroTagToggle(
+                        label = "ACTIVE (${settings.notificationRules.size})",
+                        active = showOnlyActiveRules,
+                        onClick = { showOnlyActiveRules = true },
+                    )
+                }
+            } else if (showOnlyActiveRules) {
+                showOnlyActiveRules = false
+            }
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "HIDE moves alerts to Quiet digest. SNOOZE delays them. BLOCK clears them. Calls and alarms are never touched.",
+                text = "HIDE moves alerts to Quiet digest. Tap system on an app to set it silent in Android. Calls and alarms are never touched.",
                 style = typography.caption,
                 color = colors.inkMuted,
             )
             Spacer(modifier = Modifier.height(10.dp))
 
-            val uniqueApps = remember(uiState.allApps, filterQuery) {
+            val uniqueApps = remember(uiState.allApps, filterQuery, showOnlyActiveRules, settings.notificationRules) {
                 val q = filterQuery.trim().lowercase()
                 uiState.allApps
                     .distinctBy { it.packageName }
-                    .filter {
-                        q.isEmpty() ||
-                            it.displayLabel.lowercase().contains(q) ||
-                            it.rawLabel.lowercase().contains(q)
+                    .filter { app ->
+                        val matchesQuery = q.isEmpty() ||
+                            app.displayLabel.lowercase().contains(q) ||
+                            app.rawLabel.lowercase().contains(q)
+                        val matchesScope = !showOnlyActiveRules ||
+                            app.packageName in settings.notificationRules
+                        matchesQuery && matchesScope
                     }
             }
 
@@ -1027,65 +1156,40 @@ private fun NotificationsSettingsPage(
                 HairlineDivider()
             }
         } else {
-            if (uiState.quietDigest.isEmpty()) {
-                Text(
-                    text = "No hidden notifications caught yet.",
-                    style = typography.settingSubtitle,
-                    color = colors.inkMuted,
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    InlineControl("clear all", accent = false) { viewModel.clearQuietDigest() }
-                }
-                uiState.quietDigest.forEach { item ->
-                    val relativeTime = DateUtils.getRelativeTimeSpanString(
-                        item.postedAtMillis,
-                        System.currentTimeMillis(),
-                        DateUtils.MINUTE_IN_MILLIS,
-                    ).toString()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewModel.launchPackage(item.packageName) }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${item.appLabel}  ·  $relativeTime",
-                                style = typography.sectionLabel,
-                                color = colors.inkMuted,
-                            )
-                            if (item.title.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = item.title,
-                                    style = typography.settingTitle,
-                                    color = colors.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (item.text.isNotBlank()) {
-                                Text(
-                                    text = item.text,
-                                    style = typography.settingSubtitle,
-                                    color = colors.inkMuted,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        InlineControl("dismiss", accent = false) {
-                            viewModel.dismissDigestItem(item.key)
-                        }
+            QuietDigestReaderSection(
+                groups = uiState.quietDigestGroups,
+                unreadCount = uiState.unreadDigestCount,
+                selectedPackage = selectedDigestPackage,
+                expandedIds = expandedDigestIds,
+                onSelectPackage = { pkg -> selectedDigestPackage = pkg },
+                onToggleExpand = { item ->
+                    expandedDigestIds = if (item.id in expandedDigestIds) {
+                        expandedDigestIds - item.id
+                    } else {
+                        expandedDigestIds + item.id
                     }
-                    HairlineDivider()
-                }
-            }
+                    if (!item.isRead) {
+                        viewModel.markDigestItemRead(item.id)
+                    }
+                },
+                onMarkAllRead = viewModel::markAllDigestRead,
+                onMarkPackageRead = viewModel::markPackageDigestRead,
+                onOpenApp = viewModel::launchPackage,
+                onOpenSoundSettings = viewModel::openAppNotificationSettings,
+                onDismissItem = { id ->
+                    expandedDigestIds = expandedDigestIds - id
+                    viewModel.dismissDigestItem(id)
+                },
+                onClearPackage = { pkg, label ->
+                    selectedDigestPackage = null
+                    viewModel.dismissPackageDigest(pkg, label)
+                },
+                onClearAll = {
+                    selectedDigestPackage = null
+                    expandedDigestIds = emptySet()
+                    viewModel.clearQuietDigest()
+                },
+            )
         }
     } else {
         Text(
@@ -1137,6 +1241,271 @@ private fun NotificationsSettingsPage(
                 highlighted = true,
                 onClick = { viewModel.openAppNotificationSettings(app.packageName) },
             )
+            HairlineDivider()
+        }
+    }
+}
+
+@Composable
+private fun QuietDigestReaderSection(
+    groups: List<QuietDigestAppGroup>,
+    unreadCount: Int,
+    selectedPackage: String?,
+    expandedIds: Set<String>,
+    onSelectPackage: (String?) -> Unit,
+    onToggleExpand: (CaughtNotification) -> Unit,
+    onMarkAllRead: () -> Unit,
+    onMarkPackageRead: (String) -> Unit,
+    onOpenApp: (String) -> Unit,
+    onOpenSoundSettings: (String) -> Unit,
+    onDismissItem: (String) -> Unit,
+    onClearPackage: (String, String) -> Unit,
+    onClearAll: () -> Unit,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    val motion = StillTheme.motion
+
+    if (groups.isEmpty()) {
+        Text(
+            text = "No hidden notifications caught yet.",
+            style = typography.settingSubtitle,
+            color = colors.inkMuted,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Set an app to HIDE in App rules, or long-press any app and tap Mute notifications.",
+            style = typography.caption,
+            color = colors.inkMuted,
+        )
+        return
+    }
+
+    val activeGroup = selectedPackage?.let { pkg -> groups.firstOrNull { it.packageName == pkg } }
+
+    if (activeGroup == null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${groups.size} ${if (groups.size == 1) "APP" else "APPS"}",
+                style = typography.sectionLabel,
+                color = colors.inkMuted,
+                modifier = Modifier.weight(1f),
+            )
+            if (unreadCount > 0) {
+                InlineControl("mark read", accent = false, onClick = onMarkAllRead)
+            }
+            InlineControl("clear all", accent = false, onClick = onClearAll)
+        }
+        HairlineDivider()
+
+        groups.forEach { group ->
+            val latest = group.latest
+            val relativeTime = DateUtils.getRelativeTimeSpanString(
+                latest.postedAtMillis,
+                System.currentTimeMillis(),
+                DateUtils.MINUTE_IN_MILLIS,
+            ).toString()
+            val preview = latest.title.ifBlank { latest.fullBody }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 68.dp)
+                    .clickable { onSelectPackage(group.packageName) }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (group.unreadCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accent),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = group.appLabel,
+                            style = typography.settingTitle,
+                            color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = if (preview.isNotBlank()) "$preview  ·  $relativeTime" else relativeTime,
+                        style = typography.settingSubtitle,
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "${group.count}",
+                    style = typography.indexLetter,
+                    color = if (group.unreadCount > 0) colors.accent else colors.inkMuted,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                StillIcon(
+                    glyph = StillGlyph.CHEVRON_RIGHT,
+                    contentDescription = null,
+                    size = 16.dp,
+                    tint = colors.inkMuted,
+                )
+            }
+            HairlineDivider()
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { onSelectPackage(null) }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StillIcon(
+                    glyph = StillGlyph.BACK,
+                    contentDescription = "All apps",
+                    size = 16.dp,
+                    tint = colors.inkMuted,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "ALL APPS",
+                    style = typography.sectionLabel,
+                    color = colors.inkMuted,
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            InlineControl("open", accent = true) { onOpenApp(activeGroup.packageName) }
+            InlineControl("sound", accent = false) { onOpenSoundSettings(activeGroup.packageName) }
+            InlineControl("clear", accent = false) {
+                onClearPackage(activeGroup.packageName, activeGroup.appLabel)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 36.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${activeGroup.appLabel.uppercase()}  ·  ${activeGroup.count}",
+                style = typography.sectionLabel,
+                color = colors.ink,
+                modifier = Modifier.weight(1f),
+            )
+            if (activeGroup.unreadCount > 0) {
+                InlineControl("mark read", accent = false) {
+                    onMarkPackageRead(activeGroup.packageName)
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        HairlineDivider()
+
+        activeGroup.items.forEach { item ->
+            val isExpanded = item.id in expandedIds
+            val relativeTime = DateUtils.getRelativeTimeSpanString(
+                item.postedAtMillis,
+                System.currentTimeMillis(),
+                DateUtils.MINUTE_IN_MILLIS,
+            ).toString()
+            val metaText = if (item.subText.isNotBlank()) {
+                "$relativeTime  ·  ${item.subText}"
+            } else {
+                relativeTime
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleExpand(item) }
+                    .padding(vertical = 12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!item.isRead) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent),
+                        )
+                        Spacer(modifier = Modifier.width(7.dp))
+                    }
+                    Text(
+                        text = metaText,
+                        style = typography.sectionLabel,
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (item.title.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = item.title,
+                        style = typography.settingTitle,
+                        color = colors.ink,
+                        maxLines = if (isExpanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (item.fullBody.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = item.fullBody,
+                        style = typography.settingSubtitle,
+                        color = if (isExpanded) colors.ink else colors.inkMuted,
+                        maxLines = if (isExpanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!isExpanded && item.hasExpandableBody) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "read more",
+                        style = typography.indexLetter,
+                        color = colors.accent,
+                    )
+                }
+                AnimatedVisibility(
+                    visible = isExpanded,
+                    enter = expandVertically(
+                        animationSpec = tween(motion.microMs, easing = StillEaseOut),
+                    ) + fadeIn(tween(motion.microMs, easing = StillEaseOut)),
+                    exit = shrinkVertically(
+                        animationSpec = tween(motion.microMs, easing = StillEaseOut),
+                    ) + fadeOut(tween(motion.microMs, easing = StillEaseOut)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        InlineControl("open app", accent = true) { onOpenApp(item.packageName) }
+                        InlineControl("dismiss", accent = false) { onDismissItem(item.id) }
+                    }
+                }
+            }
             HairlineDivider()
         }
     }
@@ -1342,7 +1711,7 @@ private fun AboutSettingsPage(
         append("• QUERY_ALL_PACKAGES — used strictly on-device to list and launch installed apps.\n")
         append("• EXPAND_STATUS_BAR — used only when swipe-down is bound to notifications.\n")
         if (BuildConfig.HAS_NOTIFICATION_LISTENER) {
-            append("• Notification listener (optional) — filters, hides, and snoozes alerts locally in RAM.\n")
+            append("• Notification listener (optional) — filters, hides, and snoozes alerts locally on-device.\n")
         }
         if (BuildConfig.HAS_ACCESSIBILITY_LOCK) {
             append("• Accessibility (optional) — used solely for double-tap screen lock with zero content reading.\n")

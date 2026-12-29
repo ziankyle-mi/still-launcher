@@ -58,11 +58,15 @@ fun AppActionSheet(
     isHidden: Boolean,
     isFocusBlocked: Boolean,
     isMindfulPaused: Boolean,
+    showNotificationMute: Boolean = false,
+    isNotificationsMuted: Boolean = false,
     onToggleFavorite: () -> Unit,
     onRename: () -> Unit,
+    onToggleMuteNotifications: () -> Unit = {},
     onToggleFocusBlock: () -> Unit,
     onToggleMindfulPause: () -> Unit,
     onToggleHide: () -> Unit,
+    onSelectMultiple: () -> Unit = {},
     onAppInfo: () -> Unit,
     onUninstall: () -> Unit,
     onDismiss: () -> Unit,
@@ -122,6 +126,14 @@ fun AppActionSheet(
                 onClick = onRename,
             )
             HorizontalDivider(thickness = 1.dp, color = colors.hairline)
+            if (showNotificationMute) {
+                SheetActionRow(
+                    glyph = StillGlyph.BELL_OFF,
+                    label = if (isNotificationsMuted) "Unmute notifications" else "Mute notifications",
+                    accent = isNotificationsMuted,
+                    onClick = onToggleMuteNotifications,
+                )
+            }
             SheetActionRow(
                 glyph = StillGlyph.SHIELD,
                 label = if (isFocusBlocked) "Allow during Focus mode" else "Mute during Focus mode",
@@ -139,6 +151,11 @@ fun AppActionSheet(
                 label = if (isHidden) "Restore in drawer" else "Hide app",
                 accent = isHidden,
                 onClick = onToggleHide,
+            )
+            SheetActionRow(
+                glyph = StillGlyph.CHECK,
+                label = "Select multiple",
+                onClick = onSelectMultiple,
             )
             HorizontalDivider(thickness = 1.dp, color = colors.hairline)
             SheetActionRow(
@@ -491,6 +508,92 @@ fun LockAccessibilityDialog(
                 ) {
                     Text(
                         text = "Open settings",
+                        style = typography.settingSubtitle,
+                        color = colors.onAccent,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BatchUninstallConfirmDialog(
+    apps: List<AppEntry>,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = StillTheme.colors
+    val typography = StillTheme.typography
+    val count = apps.size
+    val previewNames = remember(apps) {
+        val names = apps.take(4).map { it.displayLabel }
+        if (apps.size > 4) "${names.joinToString(", ")} +${apps.size - 4} more"
+        else names.joinToString(", ")
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.hairline, RoundedCornerShape(12.dp))
+                .padding(24.dp),
+        ) {
+            Text(
+                text = "UNINSTALL APPS",
+                style = typography.sectionLabel,
+                color = colors.accent,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (count == 1) "Uninstall ${apps.first().displayLabel}?" else "Uninstall $count apps?",
+                style = typography.screenTitle,
+                color = colors.ink,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (count == 1) {
+                    "Android will show its confirmation dialog."
+                } else {
+                    "$previewNames\n\nAndroid requires confirming each app one by one. still. will open them in sequence."
+                },
+                style = typography.settingSubtitle,
+                color = colors.inkMuted,
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 46.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, colors.hairline, RoundedCornerShape(8.dp))
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Cancel",
+                        style = typography.settingSubtitle,
+                        color = colors.inkMuted,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 46.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.accent)
+                        .clickable(onClick = onConfirm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Uninstall",
                         style = typography.settingSubtitle,
                         color = colors.onAccent,
                     )

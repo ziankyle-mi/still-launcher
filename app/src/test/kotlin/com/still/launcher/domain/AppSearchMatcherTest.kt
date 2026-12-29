@@ -88,4 +88,53 @@ class AppSearchMatcherTest {
         val labels = seeded.map { key -> sampleApps.first { it.componentKey == key }.rawLabel }
         assertEquals(listOf("Phone", "Messages", "Firefox", "Spotify", "Notes"), labels)
     }
+
+    @Test
+    fun typoTolerantSearchMatchesLeadingTypoTranspositionAndSpacelessQueries() {
+        val withGames = sampleApps + listOf(
+            AppEntry("com.supercell.clashroyale", "Main", 0L, "Clash Royale"),
+            AppEntry("com.supercell.clashofclans", "Main", 0L, "Clash of Clans"),
+        )
+
+        val leadingTypo = AppSearchMatcher.filterAndRank(withGames, "vclash royale")
+        assertEquals(listOf("Clash Royale"), leadingTypo.map { it.displayLabel })
+
+        val spacelessTypo = AppSearchMatcher.filterAndRank(withGames, "vclashroyale")
+        assertEquals(listOf("Clash Royale"), spacelessTypo.map { it.displayLabel })
+
+        val transposed = AppSearchMatcher.filterAndRank(withGames, "spotfiy")
+        assertEquals(listOf("Spotify"), transposed.map { it.displayLabel })
+
+        val partialPrefixTypo = AppSearchMatcher.filterAndRank(withGames, "vclash")
+        assertTrue("Clash Royale" in partialPrefixTypo.map { it.displayLabel })
+    }
+
+    @Test
+    fun resolveAutoLaunchTargetOpensSingleTypoMatchAndSkipsMathOrDialUtilities() {
+        val clash = AppEntry("com.supercell.clashroyale", "Main", 0L, "Clash Royale")
+        val withGames = sampleApps + clash
+
+        val results = AppSearchMatcher.filterAndRank(withGames, "vclash royale")
+        val target = AppSearchMatcher.resolveAutoLaunchTarget(
+            query = "vclash royale",
+            results = results,
+            utilities = emptyList(),
+        )
+        assertEquals(clash, target)
+
+        // Active calculation utility must prevent auto-launching an app
+        val blockedByCalc = AppSearchMatcher.resolveAutoLaunchTarget(
+            query = "24x15",
+            results = listOf(clash),
+            utilities = listOf(QuickSearchUtility.Calculation("24x15", "360")),
+        )
+        assertEquals(null, blockedByCalc)
+
+        // Ambiguous multi-result query must not auto-launch
+        val ambiguous = AppSearchMatcher.filterAndRank(sampleApps, "no")
+        assertEquals(
+            null,
+            AppSearchMatcher.resolveAutoLaunchTarget("no", ambiguous, emptyList()),
+        )
+    }
 }
