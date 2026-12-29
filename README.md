@@ -10,12 +10,13 @@ A quiet Android launcher built in Kotlin and Jetpack Compose. Obsidian ground, t
 
 ## Download
 
-Download [the latest signed APK](https://github.com/ziankyle-mi/still-launcher/releases/latest). If you have **v1.0.7 through v1.0.9**, install the same edition directly over it to keep your settings.
+Download [`still-launcher-v1.0.12.apk`](https://github.com/ziankyle-mi/still-launcher/releases/download/v1.0.12/still-launcher-v1.0.12.apk) from [the latest release](https://github.com/ziankyle-mi/still-launcher/releases/latest).
 
-**Already installed v1.0.10 or using v1.0.6 or earlier?** Those releases used a different signing key. Export your settings under **Backup & Restore** and verify the JSON file is saved outside the app before uninstalling. Then install v1.0.12 and import your backup. If v1.0.10 failed to install and you still have v1.0.9 or v1.0.11, you can update directly.
+**Updating from v1.0.7–v1.0.9 or v1.0.11?** Install directly over it to keep your settings.
 
-- **Standard** (`still-launcher-v1.0.12.apk`) omits both Accessibility and Notification Listener services completely (manifest and bytecode), includes Quiet Standby, shortcuts to Android notification settings, and 7 curated minimalist wallpapers.
-- **Full** (`still-launcher-v1.0.12-full.apk`) adds live notification filtering, persistent Quiet Digest, snooze and accessibility lock.
+**Already installed v1.0.10 or v1.0.6 and earlier?** Those releases used a different signing key. Export your settings under **Backup & Restore** and verify the JSON file is saved outside the app before uninstalling, then install `v1.0.12` and import your backup.
+
+The release APK omits both Accessibility and Notification Listener services completely (manifest and bytecode) so it installs cleanly directly from GitHub without Play Protect Enhanced Fraud Protection blocks. Includes Quiet Standby, shortcuts to Android notification settings, and 7 curated minimalist wallpapers.
 
 Watch the 15-second preview in [vertical](https://github.com/ziankyle-mi/still-launcher/releases/download/v1.0.8/still-v1.0.8-vertical.mp4) or [widescreen](https://github.com/ziankyle-mi/still-launcher/releases/download/v1.0.8/still-v1.0.8-widescreen.mp4).
 
@@ -30,10 +31,10 @@ Swipe up, tap the magnifying glass and type `24x15`, `24×15` or `24*15`. The re
 - First-launch 4-step setup guide (replayable anytime under Settings → About).
 - Alphabetical app drawer with a right-edge A to Z scrub rail, floating letter loupe, swipe down from the top to close, and separate Search and Settings buttons.
 - Offline search with prefix, fuzzy, and typo-tolerant matching, launch-count tie-breaking, and auto-launch on a single match (toggleable in App Drawer settings).
-- Long-press any app to pin, rename, hide, mute notifications (in the `full` APK), mute during Focus mode, or add a 3s or 5s mindful pause before opening.
+- Long-press any app to pin, rename, hide, jump to Android's notification settings, mute during Focus mode, or add a 3s or 5s mindful pause before opening.
 - Multi-select in the App Drawer (`SELECT`) and Settings → Focus to hide, restore, or uninstall multiple apps at once.
 - Hidden apps stay out of Home, Drawer, and Search, while remaining launchable privately inside Settings under Focus.
-- Notifications page for managing per-app alerts, Do Not Disturb, and (in the `full` APK) live Block, Hide into a persistent app-grouped Quiet Digest, and 15m / 1h / 2h Snooze rules.
+- Notifications page for jumping straight to per-app Android notification settings and Do Not Disturb.
 - Three Graphics and Motion presets (`Performance`, `Default`, `Best`) so it stays fast on older phones or runs with full damped motion and drag parallax on newer ones.
 - Configurable gestures, Obsidian or Warm Paper surfaces, monochrome outline / monochrome system / text-only icons, and local JSON backup and restore.
 
