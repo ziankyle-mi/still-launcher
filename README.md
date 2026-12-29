@@ -10,10 +10,12 @@ A quiet Android launcher built in Kotlin and Jetpack Compose. Obsidian ground, t
 
 ## Download
 
-Download [the latest signed APK](https://github.com/ziankyle-mi/still-launcher/releases/latest). If you have v1.0.7 or v1.0.8, install the same edition over it to keep your settings. For v1.0.6 or earlier, export your settings under **Backup & Restore** before uninstalling, then import them after installation. The signing key changed in v1.0.7.
+Download [the latest signed APK](https://github.com/ziankyle-mi/still-launcher/releases/latest). If you have **v1.0.7 through v1.0.9**, install the same edition directly over it to keep your settings.
 
-- **Standard** (`still-launcher-v1.0.10.apk`) includes Quiet Standby and shortcuts to Android notification settings.
-- **Full** (`still-launcher-v1.0.10-full.apk`) adds live notification filtering, persistent Quiet Digest, snooze and accessibility lock.
+**Already installed v1.0.10 or using v1.0.6 or earlier?** Those releases used a different signing key. Export your settings under **Backup & Restore** and verify the JSON file is saved outside the app before uninstalling. Then install v1.0.11 and import your backup. If v1.0.10 failed to install and you still have v1.0.9, you can update directly.
+
+- **Standard** (`still-launcher-v1.0.11.apk`) includes Quiet Standby and shortcuts to Android notification settings.
+- **Full** (`still-launcher-v1.0.11-full.apk`) adds live notification filtering, persistent Quiet Digest, snooze and accessibility lock.
 
 Watch the 15-second preview in [vertical](https://github.com/ziankyle-mi/still-launcher/releases/download/v1.0.8/still-v1.0.8-vertical.mp4) or [widescreen](https://github.com/ziankyle-mi/still-launcher/releases/download/v1.0.8/still-v1.0.8-widescreen.mp4).
 
